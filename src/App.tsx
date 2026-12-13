@@ -99,6 +99,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   async function uploadTemporaryFile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!temporarySelection) return;
+    if (!vaultKey) { setFileMessage("Unlock vault security before uploading."); setActive("security"); return; }
     setTemporaryUploading(true); setFileMessage("");
     try {
       const form = new FormData();
@@ -174,7 +175,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
   async function makeShare(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!shareTarget) return;
-    setShareError(""); setShareUrl("");
+    setShareError("Secure sharing is paused until recipient-side encryption is implemented.");
+    return;
     try {
       const response = await fetch("/api/vault/shares", {method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({fileId:shareTarget.id,expiresHours:Number(shareExpiry),allowView:shareView,allowDownload:shareDownload,password:sharePassword || undefined,maxAccessCount:shareLimit || null})});
       const data = await response.json() as {error?:string;share?:{url:string}};
@@ -202,6 +204,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   async function uploadSelectedFile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedFile) { setFileMessage("Choose a file first."); return; }
+    if (!vaultKey) { setFileMessage("Unlock vault security before uploading."); setActive("security"); return; }
     setUploading(true);
     setFileMessage("");
     try {
@@ -274,6 +277,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
 
   async function previewFile(file: {id:string;file_name:string;mime_type:string}) {
+    if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before previewing documents."); return; }
     setPreviewLoading(true);
     setFileMessage("");
     try {
@@ -296,6 +300,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
 
   async function downloadFile(file: {id:string;file_name:string}) {
+    if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before downloading documents."); return; }
     try {
       const response = await fetch(`/api/vault/files/${file.id}/download`, { credentials: "same-origin" });
       if (!response.ok) {
