@@ -54,7 +54,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [shareExpiry, setShareExpiry] = useState("24");
   const [shareView, setShareView] = useState(true);
   const [shareDownload, setShareDownload] = useState(false);
-  const [sharePassword, setSharePassword] = useState("");
   const [shareLimit, setShareLimit] = useState("");
   const [vaultKeyStatus, setVaultKeyStatus] = useState<{initialized:boolean;version:number|null;createdAt:string|null} | null>(null);
   const [vaultPassphrase, setVaultPassphrase] = useState("");
@@ -577,7 +576,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <small>Store it somewhere safe and separate from your vault passphrase. Do not share it.</small>
               </div>}
               {securityMessage && <p role="status" style={{padding:"12px",borderRadius:8,background:"#f1f5f9",marginTop:16}}>{securityMessage}</p>}
-              <div className="placeholder-note" style={{marginTop:20}}>Important: key setup is working, but file-level encryption is not yet connected to uploads, previews, downloads or sharing. Use dummy files only until that integration is complete.</div>
+              <div className="placeholder-note" style={{marginTop:20}}>New permanent uploads use a separate encryption key for each document. Older encrypted documents remain supported. Secure sharing is still disabled until recipient-side decryption is completed.</div>
             </section>
           ) : (
             <section className="section-placeholder">
@@ -597,7 +596,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               <label className="share-permission"><input type="checkbox" checked={shareView} onChange={event=>setShareView(event.target.checked)}/><span><strong>Allow viewing</strong><small>Recipient can preview this file in their browser.</small></span></label>
               <label className="share-permission"><input type="checkbox" checked={shareDownload} onChange={event=>setShareDownload(event.target.checked)}/><span><strong>Allow downloading</strong><small>Recipient can save a copy of this file.</small></span></label>
               <label>Maximum accesses (optional)<input type="number" min="1" max="10000" value={shareLimit} onChange={event=>setShareLimit(event.target.value)} placeholder="Unlimited"/></label>
-              <label>Password (optional, minimum 8 characters)<input type="password" minLength={8} maxLength={128} value={sharePassword} onChange={event=>setSharePassword(event.target.value)} placeholder="Protect this link"/></label>
               {shareError && <p className="auth-error">{shareError}</p>}
               {shareUrl && <div className="share-link-panel"><strong>Share link created</strong><p>Copy this link and send it to the recipient.</p><div className="share-link-copy"><input aria-label="Share link" readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(shareUrl)}>Copy link</button></div><small><LockKeyhole size={12}/> The full link is shown only once.</small></div>}
               <div className="modal-actions"><button type="button" className="text-button" onClick={()=>setShareTarget(null)}>Close</button><button type="submit" className="primary-button" disabled={!!shareUrl || (!shareView && !shareDownload)}>Create link</button></div>
@@ -628,7 +626,6 @@ type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
 
 function PublicSharePage({token}:{token:string}) {
   const [info,setInfo]=useState<any>(null);
-  const [password,setPassword]=useState("");
   const [message,setMessage]=useState("Loading shared file…");
   const [busy,setBusy]=useState(false);
   const [previewUrl,setPreviewUrl]=useState("");
@@ -645,7 +642,7 @@ function PublicSharePage({token}:{token:string}) {
   async function access(action:"view"|"download") {
     setBusy(true);setMessage("");
     try {
-      const response=await fetch("/api/share/"+token+"/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password})});
+      const response=await fetch("/api/share/"+token+"/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})});
       if(!response.ok){const data=await response.json();throw new Error(data.error||"Access denied.");}
       const blob=await response.blob();
       if(action==="download"){
@@ -662,7 +659,6 @@ function PublicSharePage({token}:{token:string}) {
     <h1>{info?.file.file_name || "Shared file"}</h1>
     {info ? <>
       <p>{(info.file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(info.expiresAt).toLocaleString()}</p>
-      {info.requiresPassword && <><label htmlFor="public-share-password">Link password</label><input id="public-share-password" type="password" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Enter password"/></>}
       {message && <div className="auth-error">{message}</div>}
       <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
         {info.allowView && <button className="auth-submit" disabled={busy} onClick={()=>void access("view")}>{busy?"Please wait…":"View file"}</button>}
