@@ -196,12 +196,30 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <div><h2>My documents</h2><p>Files stored in your private R2 vault</p></div>
                 <button className="text-button" onClick={() => void loadFiles()}>Refresh</button>
               </div>
-              <form onSubmit={uploadSelectedFile} style={{display:"flex",gap:"12px",alignItems:"center",flexWrap:"wrap",padding:"20px 0"}}>
-                <input id="vault-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} />
-                <button className="primary-button" type="submit" disabled={!selectedFile || uploading}>
-                  <UploadCloud size={17} /> {uploading ? "Uploading…" : "Upload file"}
-                </button>
-                <small>PDF, JPG, PNG or TXT · Maximum 10 MB</small>
+              <form className="vault-upload-form" onSubmit={uploadSelectedFile}>
+                <label
+                  className={`vault-dropzone ${selectedFile ? "has-file" : ""}`}
+                  htmlFor="vault-file-picker"
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const dropped = event.dataTransfer.files?.[0];
+                    if (dropped) setSelectedFile(dropped);
+                  }}
+                >
+                  <span className="dropzone-icon"><UploadCloud size={27} /></span>
+                  <strong>{selectedFile ? selectedFile.name : "Drag and drop your file here"}</strong>
+                  <span>{selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} KB · Ready to upload` : "or choose a file from your device"}</span>
+                  <span className="dropzone-browse">Browse files</span>
+                  <small>PDF, JPG, PNG or TXT · Up to 10 MB</small>
+                </label>
+                <input className="vault-file-input" id="vault-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} />
+                <div className="vault-upload-actions">
+                  {selectedFile && <button className="text-button" type="button" onClick={() => { setSelectedFile(null); const picker = document.getElementById("vault-file-picker") as HTMLInputElement | null; if (picker) picker.value = ""; }}>Remove selection</button>}
+                  <button className="primary-button" type="submit" disabled={!selectedFile || uploading}>
+                    <UploadCloud size={17} /> {uploading ? "Uploading…" : "Upload to vault"}
+                  </button>
+                </div>
               </form>
               {fileMessage && <p role="status" style={{padding:"10px 12px",borderRadius:"8px",background:"#f1f5f9"}}>{fileMessage}</p>}
               {filesLoading ? <p>Loading your documents…</p> : files.length === 0 ? <p>No documents stored yet. Upload a harmless test file to verify storage.</p> : (
