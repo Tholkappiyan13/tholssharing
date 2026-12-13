@@ -204,3 +204,19 @@ h1 span{color:#6686d4}
 .document-modal input,.document-modal select{width:100%;font-size:12px}
 .modal-actions{display:flex;justify-content:flex-end;align-items:center;gap:15px;padding-top:6px}
 @media(max-width:650px){.document-controls{grid-template-columns:1fr 1fr}.document-search{grid-column:1/-1}.documents-toolbar h2{font-size:21px}.file-actions{gap:7px}.file-actions .text-button span{display:none}.managed-file-row{gap:8px}.managed-file-row .file-meta strong{overflow-wrap:anywhere}}
+
+
+/* Secure in-app document preview */
+.preview-backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:22px;background:#101a2c85;backdrop-filter:blur(6px)}
+.preview-modal{width:min(100%,1000px);height:min(88vh,850px);display:flex;flex-direction:column;overflow:hidden;border:1px solid #e4e9f2;border-radius:16px;background:#f4f6fa;box-shadow:0 28px 90px #0c162b55}
+.preview-header{min-height:64px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 18px;background:#fff;border-bottom:1px solid #e8edf4}
+.preview-header>div:first-child{min-width:0}
+.preview-header strong{display:block;max-width:58vw;overflow-wrap:anywhere;color:#26364e;font-size:12px}
+.preview-header small{display:block;margin-top:4px;color:#98a2b1;font-size:9px}
+.preview-header-actions{display:flex;align-items:center;gap:15px}
+.preview-close{width:32px;height:32px;border:1px solid #e6eaf1;border-radius:9px;background:#fff;color:#68758a;font-size:22px;line-height:1}
+.preview-content{flex:1;min-height:0;display:grid;place-items:center;overflow:auto;padding:18px}
+.preview-content iframe{width:100%;height:100%;min-height:400px;border:0;border-radius:8px;background:#fff}
+.preview-content img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;box-shadow:0 8px 28px #17223818}
+.preview-content pre{width:100%;height:100%;overflow:auto;margin:0;padding:22px;border:1px solid #e7ebf2;border-radius:10px;background:#fff;color:#34435a;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){.preview-backdrop{padding:8px}.preview-modal{height:94vh;border-radius:12px}.preview-header{padding:9px 11px}.preview-header-actions{gap:7px}.preview-header-actions .text-button{font-size:0}.preview-header-actions .text-button svg{width:17px;height:17px}.preview-content{padding:8px}}
