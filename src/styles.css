@@ -256,3 +256,7 @@ h1 span{color:#6686d4}
  .share-link-copy{flex-direction:column}
  .share-link-copy .primary-button{min-height:40px;justify-content:center}
 }
+
+.share-status-active,.share-status-inactive{flex:0 0 auto;padding:5px 9px;border-radius:999px;font-size:9px;font-weight:800;white-space:nowrap}
+.share-status-active{color:#23835b;background:#eaf8f0}
+.share-status-inactive{color:#8b94a4;background:#f0f2f6}
