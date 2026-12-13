@@ -436,12 +436,12 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
             <form className="document-modal" onSubmit={makeShare}>
               <div className="modal-kicker">SECURE FILE SHARING</div><h3>Create share link</h3><p>Share only <strong>{shareTarget.file_name}</strong>.</p>
               <label>Expires after<select value={shareExpiry} onChange={event=>setShareExpiry(event.target.value)}><option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
-              <label><input type="checkbox" checked={shareView} onChange={event=>setShareView(event.target.checked)}/> Allow viewing</label>
-              <label><input type="checkbox" checked={shareDownload} onChange={event=>setShareDownload(event.target.checked)}/> Allow downloading</label>
+              <label className="share-permission"><input type="checkbox" checked={shareView} onChange={event=>setShareView(event.target.checked)}/><span><strong>Allow viewing</strong><small>Recipient can preview this file in their browser.</small></span></label>
+              <label className="share-permission"><input type="checkbox" checked={shareDownload} onChange={event=>setShareDownload(event.target.checked)}/><span><strong>Allow downloading</strong><small>Recipient can save a copy of this file.</small></span></label>
               <label>Maximum accesses (optional)<input type="number" min="1" max="10000" value={shareLimit} onChange={event=>setShareLimit(event.target.value)} placeholder="Unlimited"/></label>
               <label>Password (optional, minimum 8 characters)<input type="password" minLength={8} maxLength={128} value={sharePassword} onChange={event=>setSharePassword(event.target.value)} placeholder="Protect this link"/></label>
               {shareError && <p className="auth-error">{shareError}</p>}
-              {shareUrl && <div className="temporary-message"><strong>Copy this link now:</strong><input readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(shareUrl)}>Copy link</button><small>The full link is shown only once.</small></div>}
+              {shareUrl && <div className="share-link-panel"><strong>Share link created</strong><p>Copy this link and send it to the recipient.</p><div className="share-link-copy"><input aria-label="Share link" readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(shareUrl)}>Copy link</button></div><small><LockKeyhole size={12}/> The full link is shown only once.</small></div>}
               <div className="modal-actions"><button type="button" className="text-button" onClick={()=>setShareTarget(null)}>Close</button><button type="submit" className="primary-button" disabled={!!shareUrl || (!shareView && !shareDownload)}>Create link</button></div>
             </form>
           </div>}
