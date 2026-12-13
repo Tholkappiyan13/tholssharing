@@ -510,7 +510,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           ) : active === "security" ? (
             <section className="panel documents-panel" style={{padding:"28px",maxWidth:"100%"}}>
               <div className="documents-toolbar"><div><div className="eyebrow">CLIENT-SIDE KEY PROTECTION</div><h2>Vault security</h2><p>Create or unlock the encryption key used to protect your documents.</p></div><button className="text-button" onClick={() => void loadVaultKeyStatus()}>↻ Refresh</button></div>
-              <div className="placeholder-note"><ShieldCheck size={18}/> This step protects the vault key. File uploads are still stored unencrypted until the next encryption integration milestone.</div>
+              <div className="placeholder-note"><ShieldCheck size={18}/> Security is for creating and unlocking your encryption key. Upload documents from the My documents section.</div>
+              <button className="primary-button" type="button" style={{marginTop:14}} onClick={() => setActive("documents")}><UploadCloud size={17}/> Go to document uploads</button>
               {vaultKeyStatus === null ? (
                 <p style={{marginTop:20}}>Checking vault security status…</p>
               ) : vaultKeyStatus.initialized ? (
@@ -538,7 +539,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <small>Store it somewhere safe and separate from your vault passphrase. Do not share it.</small>
               </div>}
               {securityMessage && <p role="status" style={{padding:"12px",borderRadius:8,background:"#f1f5f9",marginTop:16}}>{securityMessage}</p>}
-              <div className="placeholder-note" style={{marginTop:20}}>Do not upload real identity or financial documents yet. Encryption is not active on the upload pipeline.</div>
+              <div className="placeholder-note" style={{marginTop:20}}>Important: key setup is working, but file-level encryption is not yet connected to uploads, previews, downloads or sharing. Use dummy files only until that integration is complete.</div>
             </section>
           ) : (
             <section className="section-placeholder">
