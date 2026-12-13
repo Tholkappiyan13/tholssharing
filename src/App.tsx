@@ -784,7 +784,6 @@ function PublicSharePage({token}:{token:string}) {
       {previewText && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{previewText}</pre>}
       {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl + "#toolbar=0&navpanes=0&scrollbar=0"} style={{width:"100%",height:500,border:0}}/>)}
     </> : <div className="auth-error">{message}</div>}
-    {copyFeedback && <div className="copy-feedback" role="status">{copyFeedback}</div>}
     <div className="auth-foot"><LockKeyhole size={14}/> Shared by a TholsVault owner</div>
   </section></main>;
 }
