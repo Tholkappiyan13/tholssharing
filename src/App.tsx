@@ -445,13 +445,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="storage-card">
-            <div className="storage-icon"><HardDrive size={17} /></div>
-            <strong>Private storage</strong>
-            <p>Your personal vault is ready to be connected.</p>
-            <div className="storage-track"><span /></div>
-            <small>Storage usage will appear here</small>
-          </div>
           <div className="profile-row">
             <div className="avatar">T</div>
             <div><strong>My vault</strong><small>Personal account</small></div>
@@ -496,11 +489,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               <section className="content-grid">
                 <div className="panel documents-panel">
                   <div className="panel-heading"><div><h2>Quick access</h2><p>Your important document categories</p></div><button className="text-button" onClick={() => setActive("documents")}>View all <ArrowUpRight size={15} /></button></div>
-                  <div className="quick-categories">
-                    <button onClick={() => setActive("documents")} className="category-tile"><span className="category-icon blue"><FileText size={20} /></span><strong>Identity</strong><small>Aadhaar, PAN, passport</small></button>
-                    <button onClick={() => setActive("documents")} className="category-tile"><span className="category-icon amber"><Archive size={20} /></span><strong>Education</strong><small>Certificates and records</small></button>
-                    <button onClick={() => setActive("documents")} className="category-tile"><span className="category-icon purple"><FileImage size={20} /></span><strong>Personal</strong><small>Other important files</small></button>
-                  </div>
                   <div className="panel-heading recent-heading"><div><h2>Recent documents</h2><p>Files stored in your private locker</p></div><button className="icon-button" aria-label="More"><MoreHorizontal size={18} /></button></div>
                   <div className="file-list">
                     {overview?.recent.length ? overview.recent.map((file) => <div className="file-row" key={file.id}><span className="file-icon blue"><FileText size={18} /></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB</small></div><span className="file-date">{new Date(file.created_at).toLocaleDateString()}</span></div>) : <div className="documents-empty"><FileText size={25}/><strong>{overviewLoading ? "Loading recent documents…" : "No permanent documents yet"}</strong><span>Your latest uploaded documents will appear here.</span></div>}
@@ -515,7 +503,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                     <button className="primary-button" onClick={() => setActive("documents")}><Plus size={17} /> {overview?.counts.permanent ? "Manage documents" : "Upload first document"}</button>
                   </div>
                   <div className="temp-card">
-                    <div className="temp-heading"><span className="temp-icon"><Clock3 size={17} /></span><strong>Temporary drop</strong><span className="coming-soon">COMING SOON</span></div>
+                    <div className="temp-heading"><span className="temp-icon"><Clock3 size={17} /></span><strong>Temporary drop</strong></div>
                     <p>Keep short-lived files here. They become inaccessible when their expiry time is reached.</p>
                     <button className="subtle-button" onClick={() => setActive("temporary")}>Explore temporary files <ArrowUpRight size={15} /></button>
                   </div>
@@ -607,7 +595,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
             </section>
           ) : active === "security" ? (
             <section className="panel documents-panel" style={{padding:"28px",maxWidth:"100%"}}>
-              <div className="documents-toolbar"><div><div className="eyebrow">CLIENT-SIDE KEY PROTECTION</div><h2>Vault security</h2><p>Create or unlock the encryption key used to protect your documents.</p></div><button className="text-button" onClick={() => void loadVaultKeyStatus()}>↻ Refresh</button></div>
+              <div className="documents-toolbar"><div><div className="eyebrow">SECURITY</div><h2>Vault security</h2><p>Manage your encryption key and recovery options.</p></div><button className="text-button" onClick={() => void loadVaultKeyStatus()}>↻ Refresh</button></div>
               <div className="placeholder-note"><ShieldCheck size={18}/> Security is for creating and unlocking your encryption key. Upload documents from the My documents section.</div>
               <button className="primary-button" type="button" style={{marginTop:14}} onClick={() => setActive("documents")}><UploadCloud size={17}/> Go to document uploads</button>
               {vaultKeyStatus === null ? (
@@ -637,7 +625,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <small>Store it somewhere safe and separate from your vault passphrase. Do not share it.</small>
               </div>}
               {securityMessage && <p role="status" style={{padding:"12px",borderRadius:8,background:"#f1f5f9",marginTop:16}}>{securityMessage}</p>}
-              <div className="placeholder-note" style={{marginTop:20}}>New permanent uploads use a separate encryption key for each document. Older encrypted documents remain supported. Secure sharing is still disabled until recipient-side decryption is completed.</div>
+              <div className="placeholder-note" style={{marginTop:20}}>Permanent documents are encrypted in your browser before storage.</div>
             </section>
           ) : (
             <section className="section-placeholder">
