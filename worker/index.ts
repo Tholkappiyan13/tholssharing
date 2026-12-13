@@ -193,19 +193,28 @@ export default {
 
       const fileActionMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)$/i);
       if (fileActionMatch && request.method === "PATCH") {
-        let body: { fileName?: unknown };
-        try { body = await request.json() as { fileName?: unknown }; }
+        let body: { fileName?: unknown; category?: unknown };
+        try { body = await request.json() as { fileName?: unknown; category?: unknown }; }
         catch { return jsonError("Invalid JSON body", 400); }
-        if (typeof body.fileName !== "string") return jsonError("A new filename is required", 400);
-        const fileName = safeFileName(body.fileName);
-        if (!fileName || fileName === "upload" || fileName.length > 180) return jsonError("Filename is invalid", 400);
+        const allowedCategories = new Set(["Personal", "Identity", "Education", "Employment", "Finance", "Medical", "Other"]);
+        if (body.fileName === undefined && body.category === undefined) return jsonError("No document changes were provided", 400);
+        if (body.fileName !== undefined && (typeof body.fileName !== "string" || !body.fileName.trim() || body.fileName.length > 180)) return jsonError("Filename must contain 1–180 characters", 400);
+        if (body.category !== undefined && (typeof body.category !== "string" || !allowedCategories.has(body.category))) return jsonError("Choose a valid document category", 400);
         const existing = await env.DB.prepare("SELECT id FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1").bind(fileActionMatch[1], ownerId).first<{ id: string }>();
         if (!existing) return jsonError("File not found", 404);
         try {
-          await env.DB.prepare("UPDATE vault_files SET file_name = ?, display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND status = 'active'").bind(fileName, fileName, fileActionMatch[1], ownerId).run();
-          await recordAudit(env, ownerId, "file.renamed", fileActionMatch[1]);
-          return Response.json({ ok: true, file: { id: fileActionMatch[1], file_name: fileName } });
-        } catch { return jsonError("Unable to rename file", 500); }
+          if (body.fileName !== undefined) {
+            const fileName = safeFileName(body.fileName.trim());
+            await env.DB.prepare("UPDATE vault_files SET file_name = ?, display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND status = 'active'").bind(fileName, fileName, fileActionMatch[1], ownerId).run();
+            await recordAudit(env, ownerId, "file.renamed", fileActionMatch[1]);
+          }
+          if (body.category !== undefined) {
+            await env.DB.prepare("UPDATE vault_files SET category = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND status = 'active'").bind(body.category, fileActionMatch[1], ownerId).run();
+            await recordAudit(env, ownerId, "file.category_updated", fileActionMatch[1]);
+          }
+          const updated = await env.DB.prepare("SELECT id, file_name, category FROM vault_files WHERE id = ? AND owner_id = ?").bind(fileActionMatch[1], ownerId).first();
+          return Response.json({ ok: true, file: updated });
+        } catch { return jsonError("Unable to update document", 500); }
       }
 
       if (fileActionMatch && request.method === "DELETE") {
