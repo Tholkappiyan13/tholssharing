@@ -1,4 +1,6 @@
 import { betterAuth } from "better-auth";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+
 interface Env {
   DB: D1Database;
   FILES: R2Bucket;
@@ -172,7 +174,7 @@ export default {
         const objectKey = `owners/${ownerId}/${id}`;
         const fileName = safeFileName(file.name);
         try {
-          await env.FILES.put(objectKey, file, {
+          await env.FILES.put(objectKey, await file.arrayBuffer(), {
             httpMetadata: { contentType: file.type },
             customMetadata: { ownerId, fileId: id },
           });
