@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type React from "react";
-import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey } from "./lib/vault-crypto";
+import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey, encryptFileBytes, decryptFileBytes } from "./lib/vault-crypto";
 import type { VaultKeyEnvelope, RecoveryKeyEnvelope } from "./lib/vault-crypto";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
@@ -201,8 +201,15 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     setUploading(true);
     setFileMessage("");
     try {
+      const fileId = crypto.randomUUID();
+      const encrypted = await encryptFileBytes(await selectedFile.arrayBuffer(), vaultKey, fileId);
       const form = new FormData();
-      form.append("file", selectedFile);
+      form.append("file", new Blob([encrypted.ciphertext], { type: "application/octet-stream" }), "encrypted.bin");
+      form.append("fileId", fileId);
+      form.append("fileName", selectedFile.name);
+      form.append("mimeType", selectedFile.type || "application/octet-stream");
+      form.append("originalSize", String(selectedFile.size));
+      form.append("iv", encrypted.iv);
       const response = await fetch("/api/vault/files", {
         method: "POST",
         credentials: "same-origin",
@@ -213,7 +220,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       setSelectedFile(null);
       const picker = document.getElementById("vault-file-picker") as HTMLInputElement | null;
       if (picker) picker.value = "";
-      setFileMessage("Upload successful. Your file is stored in your private vault.");
+      setFileMessage("Encrypted upload successful. The browser encrypted your file before it reached storage.");
       await loadFiles();
     } catch (error) {
       setFileMessage(error instanceof Error ? error.message : "Upload failed.");
@@ -279,7 +286,12 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const data = await response.json() as {error?:string};
         throw new Error(data.error || "Preview could not be opened.");
       }
-      const blob = await response.blob();
+      const returnedFileId = response.headers.get("x-vault-file-id");
+      const iv = response.headers.get("x-vault-iv");
+      if (returnedFileId !== file.id || !iv) throw new Error("Encrypted file metadata did not match this document.");
+      const ciphertext = await response.arrayBuffer();
+      const plaintext = await decryptFileBytes(ciphertext, iv, vaultKey, file.id);
+      const blob = new Blob([plaintext], { type: file.mime_type });
       if (file.mime_type === "text/plain") {
         setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await blob.text()});
       } else {
@@ -300,7 +312,12 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const data = await response.json() as {error?:string};
         throw new Error(data.error || "Download failed.");
       }
-      const blob = await response.blob();
+      const returnedFileId = response.headers.get("x-vault-file-id");
+      const iv = response.headers.get("x-vault-iv");
+      if (returnedFileId !== file.id || !iv) throw new Error("Encrypted file metadata did not match this document.");
+      const ciphertext = await response.arrayBuffer();
+      const plaintext = await decryptFileBytes(ciphertext, iv, vaultKey, file.id);
+      const blob = new Blob([plaintext]);
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
