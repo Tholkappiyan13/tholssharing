@@ -1,5 +1,5 @@
 interface Env {
-  // D1 and R2 bindings will be added after the resources are created.
+  // D1 and R2 bindings will be added after Cloudflare resources are created.
 }
 
 export default {
@@ -16,4 +16,4 @@ export default {
 
     return new Response("Not found", { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+};
