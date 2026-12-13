@@ -26,6 +26,8 @@ const recentFiles = [
 
 function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [active, setActive] = useState<Section>("overview");
+  const [overview, setOverview] = useState<{counts:{permanent:number;temporary:number;shared:number};recent:Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>} | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [files, setFiles] = useState<Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>>([]);
   const [filesLoading, setFilesLoading] = useState(false);
@@ -63,6 +65,18 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [securityBusy, setSecurityBusy] = useState(false);
   const [securityMessage, setSecurityMessage] = useState("");
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
+
+  async function loadOverview() {
+    setOverviewLoading(true);
+    try {
+      const response = await fetch("/api/vault/overview", {credentials:"same-origin",cache:"no-store"});
+      const data = await response.json() as {counts:{permanent:number;temporary:number;shared:number};recent:Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>;error?:string};
+      if (!response.ok) throw new Error(data.error || "Unable to load vault overview.");
+      setOverview(data);
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Unable to load vault overview.");
+    } finally { setOverviewLoading(false); }
+  }
 
   async function loadFiles() {
     setFilesLoading(true);
@@ -216,6 +230,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
 
   useEffect(() => {
+    if (active === "overview") void loadOverview();
     if (active === "documents" && !filesLoaded) void loadFiles();
     if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();
     if (active === "shared") void loadShares().catch(error => setShareError(error instanceof Error ? error.message : "Unable to load links."));
@@ -471,9 +486,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               </section>
 
               <section className="stats-grid">
-                <div className="stat-card"><div className="stat-icon blue"><FolderClosed size={19} /></div><span>Permanent documents</span><strong>—</strong><small>Waiting for storage setup</small></div>
-                <div className="stat-card"><div className="stat-icon purple"><Clock3 size={19} /></div><span>Temporary files</span><strong>—</strong><small>Auto-expiring uploads</small></div>
-                <div className="stat-card"><div className="stat-icon green"><Share2 size={19} /></div><span>Active shared links</span><strong>—</strong><small>Links you control</small></div>
+                <div className="stat-card"><div className="stat-icon blue"><FolderClosed size={19} /></div><span>Permanent documents</span><strong>{overviewLoading && !overview ? "…" : overview?.counts.permanent ?? 0}</strong><small>Encrypted documents in your vault</small></div>
+                <div className="stat-card"><div className="stat-icon purple"><Clock3 size={19} /></div><span>Temporary files</span><strong>{overviewLoading && !overview ? "…" : overview?.counts.temporary ?? 0}</strong><small>Active · auto-expiring uploads</small></div>
+                <div className="stat-card"><div className="stat-icon green"><Share2 size={19} /></div><span>Active shared links</span><strong>{overviewLoading && !overview ? "…" : overview?.counts.shared ?? 0}</strong><small>Unexpired links you control</small></div>
               </section>
 
               <section className="content-grid">
@@ -486,20 +501,20 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                   </div>
                   <div className="panel-heading recent-heading"><div><h2>Recent documents</h2><p>Files stored in your private locker</p></div><button className="icon-button" aria-label="More"><MoreHorizontal size={18} /></button></div>
                   <div className="file-list">
-                    {recentFiles.map(({ name, detail, date, icon: Icon, tone }) => <div className="file-row" key={name}><span className={`file-icon ${tone}`}><Icon size={18} /></span><div className="file-meta"><strong>{name}</strong><small>{detail}</small></div><span className="file-date">{date}</span><span className="empty-tag">Empty</span></div>)}
+                    {overview?.recent.length ? overview.recent.map((file) => <div className="file-row" key={file.id}><span className="file-icon blue"><FileText size={18} /></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB</small></div><span className="file-date">{new Date(file.created_at).toLocaleDateString()}</span></div>) : <div className="documents-empty"><FileText size={25}/><strong>{overviewLoading ? "Loading recent documents…" : "No permanent documents yet"}</strong><span>Your latest uploaded documents will appear here.</span></div>}
                   </div>
                 </div>
 
                 <div className="right-column">
                   <div className="upload-card">
                     <div className="upload-illustration"><UploadCloud size={27} /></div>
-                    <h2>Your vault starts here</h2>
-                    <p>Once storage is connected, you can upload and organize your personal documents securely.</p>
-                    <button className="primary-button" onClick={() => setActive("documents")}><Plus size={17} /> Explore documents</button>
+                    <h2>{overview?.counts.permanent ? "Your vault is ready" : "Your vault starts here"}</h2>
+                    <p>{overview?.counts.permanent ? "Your encrypted documents are stored in your private locker." : "Upload your first document to begin building your private digital locker."}</p>
+                    <button className="primary-button" onClick={() => setActive("documents")}><Plus size={17} /> {overview?.counts.permanent ? "Manage documents" : "Upload first document"}</button>
                   </div>
                   <div className="temp-card">
                     <div className="temp-heading"><span className="temp-icon"><Clock3 size={17} /></span><strong>Temporary drop</strong><span className="coming-soon">COMING SOON</span></div>
-                    <p>Share a file for a limited time. You choose when it expires.</p>
+                    <p>Keep short-lived files here. They become inaccessible when their expiry time is reached.</p>
                     <button className="subtle-button" onClick={() => setActive("temporary")}>Explore temporary files <ArrowUpRight size={15} /></button>
                   </div>
                   <div className="privacy-note"><ShieldCheck size={17} /><span><strong>Privacy by design</strong><small>Your files will remain private. Sharing is always explicit and revocable.</small></span></div>
