@@ -330,6 +330,21 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         return;
       }
       if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before downloading documents."); return; }
+      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
+        const plainBlob = await response.blob();
+        const plainUrl = URL.createObjectURL(plainBlob);
+        const plainAnchor = document.createElement("a");
+        plainAnchor.href = plainUrl;
+        plainAnchor.download = file.file_name;
+        plainAnchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(plainUrl), 1000);
+        return;
+      }
+      if (!vaultKey) {
+        setActive("security");
+        setFileMessage("Unlock vault security before downloading permanent documents.");
+        return;
+      }
       const returnedFileId = response.headers.get("x-vault-file-id");
       const iv = response.headers.get("x-vault-iv");
       const encryptionVersion = response.headers.get("x-vault-encryption-version");
