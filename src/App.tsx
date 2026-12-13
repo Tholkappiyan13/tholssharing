@@ -50,6 +50,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [shares, setShares] = useState<any[]>([]);
   const [shareTarget, setShareTarget] = useState<{id:string;file_name:string}|null>(null);
   const [shareUrl, setShareUrl] = useState("");
+  const [copyFeedback, setCopyFeedback] = useState("");
   const [shareError, setShareError] = useState("");
   const [shareExpiry, setShareExpiry] = useState("24");
   const [shareView, setShareView] = useState(true);
@@ -67,6 +68,14 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [storageError, setStorageError] = useState("");
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
+
+  async function copyToClipboard(value:string, label:string) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
+      else { const field=document.createElement("textarea"); field.value=value; field.style.position="fixed"; field.style.opacity="0"; document.body.appendChild(field); field.select(); const copied=document.execCommand("copy"); field.remove(); if(!copied) throw new Error("Copy was blocked by this browser."); }
+      setCopyFeedback(label+" copied"); window.setTimeout(()=>setCopyFeedback(""),2200);
+    } catch { setCopyFeedback("Unable to copy — select and copy the text."); }
+  }
 
   async function loadStorageStatus() {
     setStorageLoading(true); setStorageError("");
@@ -501,18 +510,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         <div className="page-content">
           {active === "overview" ? (
             <>
-              <section className="welcome-row">
-                <div>
-                  <div className="eyebrow"><Sparkles size={14} /> YOUR SPACE, YOUR CONTROL</div>
-                  <h1>Your documents.<br /><span>Always within reach.</span></h1>
-                  <p className="welcome-copy">A secure home for important files, with a separate space for short-lived temporary files.</p>
-                </div>
-                <div className="hero-art" aria-hidden="true">
-                  <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
-                  <div className="hero-shield"><ShieldCheck size={66} strokeWidth={1.15} /></div>
-                  <div className="floating-file float-a"><FileText size={18} /></div>
-                  <div className="floating-file float-b"><LockKeyhole size={17} /></div>
-                </div>
+              <section className="overview-heading">
+                <div><div className="eyebrow">WORKSPACE</div><h1>Overview</h1><p>Your vault at a glance.</p></div>
+                <button className="primary-button" onClick={()=>setActive("documents")}><Plus size={16}/> Add document</button>
               </section>
 
               <section className="stats-grid">
@@ -523,26 +523,20 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
 
               <section className="content-grid">
                 <div className="panel documents-panel">
-                  <div className="panel-heading"><div><h2>Quick access</h2><p>Your important document categories</p></div><button className="text-button" onClick={() => setActive("documents")}>View all <ArrowUpRight size={15} /></button></div>
-                  <div className="panel-heading recent-heading"><div><h2>Recent documents</h2><p>Files stored in your private locker</p></div><button className="icon-button" aria-label="More"><MoreHorizontal size={18} /></button></div>
+                  <div className="panel-heading"><div><h2>Recent documents</h2><p>Latest files in your vault</p></div><button className="text-button" onClick={() => setActive("documents")}>View all <ArrowUpRight size={15} /></button></div>
                   <div className="file-list">
                     {overview?.recent.length ? overview.recent.map((file) => <div className="file-row" key={file.id}><span className="file-icon blue"><FileText size={18} /></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB</small></div><span className="file-date">{new Date(file.created_at).toLocaleDateString()}</span></div>) : <div className="documents-empty"><FileText size={25}/><strong>{overviewLoading ? "Loading recent documents…" : "No permanent documents yet"}</strong><span>Your latest uploaded documents will appear here.</span></div>}
                   </div>
                 </div>
 
                 <div className="right-column">
-                  <div className="upload-card">
-                    <div className="upload-illustration"><UploadCloud size={27} /></div>
-                    <h2>{overview?.counts.permanent ? "Your vault is ready" : "Your vault starts here"}</h2>
-                    <p>{overview?.counts.permanent ? "Your encrypted documents are stored in your private locker." : "Upload your first document to begin building your private digital locker."}</p>
+                  <div className="upload-card compact-vault-card">
+                    <div className="upload-illustration"><UploadCloud size={22} /></div>
+                    <h2>{overview?.counts.permanent ? "Vault secured" : "Get started"}</h2>
+                    <p>{overview?.counts.permanent ? "Your files are encrypted and stored privately." : "Add your first document to the vault."}</p>
                     <button className="primary-button" onClick={() => setActive("documents")}><Plus size={17} /> {overview?.counts.permanent ? "Manage documents" : "Upload first document"}</button>
                   </div>
-                  <div className="temp-card">
-                    <div className="temp-heading"><span className="temp-icon"><Clock3 size={17} /></span><strong>Temporary drop</strong></div>
-                    <p>Keep short-lived files here. They become inaccessible when their expiry time is reached.</p>
-                    <button className="subtle-button" onClick={() => setActive("temporary")}>Explore temporary files <ArrowUpRight size={15} /></button>
-                  </div>
-                  <div className="privacy-note"><ShieldCheck size={17} /><span><strong>Privacy by design</strong><small>Your files will remain private. Sharing is always explicit and revocable.</small></span></div>
+                  <button className="subtle-button temp-shortcut" onClick={() => setActive("temporary")}><Clock3 size={15}/> Temporary files <ArrowUpRight size={14}/></button>
                 </div>
               </section>
             </>
@@ -656,7 +650,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               )}
               {recoveryKeyOnce && <div className="share-link-panel" style={{marginTop:20}}>
                 <strong>Save your one-time recovery key</strong><p>This key is required if you forget your passphrase. It cannot be shown again after leaving this page.</p>
-                <div className="share-link-copy"><input readOnly aria-label="One-time recovery key" value={recoveryKeyOnce}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(recoveryKeyOnce)}>Copy key</button></div>
+                <div className="share-link-copy"><input readOnly aria-label="One-time recovery key" value={recoveryKeyOnce}/><button type="button" className="primary-button" onClick={()=>void copyToClipboard(recoveryKeyOnce,"Recovery key")}>{copyFeedback==="Recovery key copied"?"Copied ✓":"Copy key"}</button></div>
                 <small>Store it somewhere safe and separate from your vault passphrase. Do not share it.</small>
               </div>}
               {securityMessage && <p role="status" style={{padding:"12px",borderRadius:8,background:"#f1f5f9",marginTop:16}}>{securityMessage}</p>}
@@ -681,7 +675,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               <label className="share-permission"><input type="checkbox" checked={shareDownload} onChange={event=>setShareDownload(event.target.checked)}/><span><strong>Allow downloading</strong><small>Recipient can save a copy of this file.</small></span></label>
               <label>Maximum accesses (optional)<input type="number" min="1" max="10000" value={shareLimit} onChange={event=>setShareLimit(event.target.value)} placeholder="Unlimited"/></label>
               {shareError && <p className="auth-error">{shareError}</p>}
-              {shareUrl && <div className="share-link-panel"><strong>Share link created</strong><p>Copy this link and send it to the recipient.</p><div className="share-link-copy"><input aria-label="Share link" readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(shareUrl)}>Copy link</button></div><small><LockKeyhole size={12}/> The full link is shown only once.</small></div>}
+              {shareUrl && <div className="share-link-panel"><strong>Share link created</strong><p>Copy this link and send it to the recipient.</p><div className="share-link-copy"><input aria-label="Share link" readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void copyToClipboard(shareUrl,"Share link")}>{copyFeedback==="Share link copied"?"Copied ✓":"Copy link"}</button></div><small><LockKeyhole size={12}/> The full link is shown only once.</small>{copyFeedback && <small role="status" className="copy-feedback">{copyFeedback}</small>}</div>}
               <div className="modal-actions"><button type="button" className="text-button" onClick={()=>setShareTarget(null)}>Close</button><button type="submit" className="primary-button" disabled={!!shareUrl || (!shareView && !shareDownload)}>Create link</button></div>
             </form>
           </div>}
@@ -705,7 +699,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 {vaultKeyStatus === null ? <p>Preparing your private workspace.</p> : recoveryKeyOnce ? <>
                   <p>Keep this recovery key somewhere safe. It is shown only once.</p>
                   <input aria-label="Recovery key" readOnly value={recoveryKeyOnce}/>
-                  <button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(recoveryKeyOnce)}>Copy recovery key</button>
+                  <button type="button" className="primary-button" onClick={()=>void copyToClipboard(recoveryKeyOnce,"Recovery key")}>{copyFeedback==="Recovery key copied"?"Copied ✓":"Copy recovery key"}</button>
                   <button type="button" className="auth-submit" onClick={()=>setRecoveryKeyOnce("")}>I've saved it — continue</button>
                 </> : vaultKeyStatus.initialized ? <>
                   <p>Enter your vault passphrase to access encrypted documents.</p>
@@ -779,7 +773,7 @@ function PublicSharePage({token}:{token:string}) {
   }
   return <main className="auth-screen"><section className="auth-card">
     <div className="auth-mark"><Link2 size={26}/></div><div className="auth-eyebrow">THOLSVault SECURE SHARE</div>
-    <h1>{info?.file.file_name || "Shared file"}</h1>
+    <h1 className="shared-file-title">{info?.file.file_name || "Shared file"}</h1>
     {info ? <>
       <p>{(info.file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(info.expiresAt).toLocaleString()}</p>
       {message && <div className="auth-error">{message}</div>}
@@ -790,6 +784,7 @@ function PublicSharePage({token}:{token:string}) {
       {previewText && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{previewText}</pre>}
       {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl + "#toolbar=0&navpanes=0&scrollbar=0"} style={{width:"100%",height:500,border:0}}/>)}
     </> : <div className="auth-error">{message}</div>}
+    {copyFeedback && <div className="copy-feedback" role="status">{copyFeedback}</div>}
     <div className="auth-foot"><LockKeyhole size={14}/> Shared by a TholsVault owner</div>
   </section></main>;
 }
