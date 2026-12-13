@@ -27,6 +27,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [query, setQuery] = useState("");
   const [files, setFiles] = useState<Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>>([]);
   const [filesLoading, setFilesLoading] = useState(false);
+  const [filesLoaded, setFilesLoaded] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [fileMessage, setFileMessage] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -37,6 +38,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [editCategory, setEditCategory] = useState("Personal");
   const [savingDetails, setSavingDetails] = useState(false);
   const [temporaryFiles, setTemporaryFiles] = useState<Array<{id:string;file_name:string;mime_type:string;size_bytes:number;created_at:string;expires_at:string}>>([]);
+  const [temporaryLoading, setTemporaryLoading] = useState(false);
+  const [temporaryLoaded, setTemporaryLoaded] = useState(false);
   const [temporarySelection, setTemporarySelection] = useState<File | null>(null);
   const [expiryHours, setExpiryHours] = useState("24");
   const [temporaryUploading, setTemporaryUploading] = useState(false);
@@ -51,7 +54,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       const response = await fetch("/api/vault/files", { credentials: "same-origin" });
       const data = await response.json() as {files?: typeof files; error?: string};
       if (!response.ok) throw new Error(data.error || "Unable to load documents.");
-      setFiles(data.files ?? []);
+      setFiles(data.files ?? []);\n      setFilesLoaded(true);
     } catch (error) {
       setFileMessage(error instanceof Error ? error.message : "Unable to load documents.");
     } finally {
@@ -86,7 +89,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     finally { setTemporaryUploading(false); }
   }
 
-  useEffect(() => { void loadFiles(); }, []);
+  useEffect(() => {\n    if (active === "documents" && !filesLoaded) void loadFiles();\n    if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();\n  }, [active, filesLoaded, temporaryLoaded]);
 
   async function uploadSelectedFile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -309,7 +312,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category">{["All","Personal","Identity","Education","Employment","Finance","Medical","Other"].map((category) => <option key={category}>{category}</option>)}</select>
                 <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort documents"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select>
               </div>
-              <div className="document-summary"><span><strong>{files.length}</strong> {files.length === 1 ? "document" : "documents"}</span><span>{visibleFiles.length} shown</span></div>
+              <div className="document-summary"><span><strong>{files.length}</strong> {files.length === 1 ? "document" : "documents"}</span><span>{filesLoading ? "Loading…" : `${visibleFiles.length} shown`}</span></div>
               <form className="vault-upload-form" onSubmit={uploadSelectedFile}>
                 <label
                   className={`vault-dropzone ${selectedFile ? "has-file" : ""}`}
