@@ -63,10 +63,18 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
 
   async function loadTemporaryFiles() {
-    const response = await fetch("/api/vault/temporary", {credentials:"same-origin"});
-    const data = await response.json() as {files?:typeof temporaryFiles;error?:string};
-    if (!response.ok) throw new Error(data.error || "Unable to load temporary files.");
-    setTemporaryFiles(data.files ?? []);
+    setTemporaryLoading(true);
+    try {
+      const response = await fetch("/api/vault/temporary", { credentials: "same-origin" });
+      const data = await response.json() as { files?: typeof temporaryFiles; error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to load temporary files.");
+      setTemporaryFiles(data.files ?? []);
+      setTemporaryLoaded(true);
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Unable to load temporary files.");
+    } finally {
+      setTemporaryLoading(false);
+    }
   }
 
   async function uploadTemporaryFile(event: React.FormEvent<HTMLFormElement>) {
@@ -351,16 +359,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                   </div>)}
                 </div>
               )}
-              {preview && <div className="preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
-                <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
-                  <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
-                  <div className="preview-content">
-                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url}/>}
-                    {(preview.mimeType === "image/jpeg" || preview.mimeType === "image/png") && preview.url && <img src={preview.url} alt={preview.fileName}/>}
-                    {preview.mimeType === "text/plain" && <pre>{preview.text}</pre>}
-                  </div>
-                </section>
-              </div>}
+
               {editTarget && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditTarget(null); }}>
                 <form className="document-modal" onSubmit={saveDocumentDetails}>
                   <div className="modal-kicker">DOCUMENT SETTINGS</div><h3>Edit document</h3><p>Update the display name and organize this file in a category.</p>
@@ -395,6 +394,17 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               <button className="subtle-button" onClick={() => setActive("overview")}>Back to overview</button>
             </section>
           )}
+
+          {preview && <div className="preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
+                <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
+                  <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
+                  <div className="preview-content">
+                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url}/>}
+                    {(preview.mimeType === "image/jpeg" || preview.mimeType === "image/png") && preview.url && <img src={preview.url} alt={preview.fileName}/>}
+                    {preview.mimeType === "text/plain" && <pre>{preview.text}</pre>}
+                  </div>
+                </section>
+              </div>}
 
           <footer className="footer"><span>© 2026 TholsVault</span><span><LockKeyhole size={13} /> Private by default</span><span>Built for your peace of mind</span></footer>
         </div>
