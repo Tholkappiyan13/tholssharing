@@ -1,74 +1,50 @@
 # TholsVault
 
-TholsVault is a private personal digital locker for storing important documents, managing temporary uploads, and sharing selected files through controlled links.
+TholsVault is a private personal digital locker for storing important documents, managing expiring temporary uploads, and sharing selected permanent documents through controlled links.
 
-## Current status
+## Production architecture
 
-**Foundation prototype — not ready for real personal documents.**
+- **Frontend:** React, Vite and TypeScript
+- **Runtime and API:** Cloudflare Workers with Cloudflare Vite plugin v2
+- **Metadata:** Cloudflare D1
+- **Encrypted file objects:** Private Cloudflare R2
+- **Authentication:** Better Auth with owner-only account setup
+- **Encryption:** Browser-side AES-256-GCM encryption with per-file data keys
+- **Expiry:** Worker enforcement and scheduled cleanup for temporary files
+- **Installable app:** Web app manifest and SVG app icon
 
-Deployment trigger: production branch is configured as `feature/tholsvault-foundation`.
+## Security model
 
-<!-- Harmless commit to trigger a fresh Cloudflare production deployment after Worker settings were saved. -->
+- Permanent documents are encrypted in the browser before upload.
+- The vault key is protected by a passphrase and a separate recovery key.
+- Permanent share links carry a random decryption secret in the URL fragment; the secret is not sent to the Worker.
+- Temporary files are separate from permanent documents and cannot be shared.
+- R2 objects remain private; document access is mediated by authenticated or controlled share endpoints.
 
-Cloudflare deployment configuration was updated for the current Cloudflare Vite plugin workflow.
-
-The current dashboard is a UI prototype. Authentication, database access, file storage, encryption, sharing, and expiry enforcement are not implemented yet.
-
-## Architecture
-
-- **Frontend:** React, Vite, TypeScript, Tailwind-ready styling
-- **Runtime/API:** Cloudflare Workers using Cloudflare Vite plugin v2 and the `cf` CLI
-- **Database:** Cloudflare D1 (planned)
-- **Object storage:** Private Cloudflare R2 bucket (planned)
-- **Expiry processing:** Cloudflare Cron Triggers (planned)
-- **Bot protection:** Cloudflare Turnstile (planned)
+Do not treat this project as a substitute for an independently audited high-assurance document-management service. Keep recovery material safe and maintain independent backups.
 
 ## Local development
 
-Requirements: Node.js 20.19+ or 22.12+, and npm.
+Requirements: Node.js 20.19+ or 22.12+.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Build and type-check:
+Type-check and build:
 
 ```bash
 npm run typecheck
 npm run build
 ```
 
-## API health check
+## Cloudflare Workers Builds
 
-The foundation Worker exposes:
+The production branch is `main`.
 
-```
-GET /api/health
-```
+- **Root directory:** `/`
+- **Build command:** `npm run build`
+- **Deploy command:** `npx cf d1 migrations apply 4b1f369f-fa63-4597-929d-cf0e6cda2a55 && npx cf deploy --prebuilt --mode production`
 
-## Security requirements before production
-
-- Private R2 buckets only; never expose permanent public object URLs.
-- Authenticate users and authorize every document operation on the server.
-- Encrypt sensitive file contents client-side before upload; do not store encryption keys in D1 or Worker logs.
-- Design key recovery carefully: losing the encryption key must not silently make files recoverable by an administrator.
-- Use short-lived, revocable application share grants and enforce expiry on every request.
-- Temporary files must become inaccessible at their expiry timestamp; scheduled cleanup subsequently removes the R2 object.
-- Add rate limiting, audit logging, upload validation, malware-risk controls, backup/recovery testing, and security tests.
-- Do not upload real Aadhaar, PAN, financial, or other sensitive documents until these controls have been implemented and independently reviewed.
-
-## Cloudflare resources
-
-No production D1/R2 resources or application secrets are configured in this repository yet.
-
-## Cloudflare deployment
-
-This project uses Cloudflare Vite plugin v2 and `cloudflare.config.ts` (not legacy `wrangler.jsonc`). In Cloudflare Workers Builds, use:
-
-- Production branch: `feature/tholsvault-foundation` during initial development
-- Build command: `npm run build`
-- Deploy command: `npx cf deploy --prebuilt --mode production`
-- Root directory: `/`
-
-The build script runs TypeScript checks and `cf build`; the deploy command publishes that prebuilt output. D1 and R2 bindings will be added after creating the resources in the correct Cloudflare account.
+The Worker uses the existing D1 database binding `DB` and private R2 bucket binding `FILES`. Keep the existing Cloudflare bindings, secrets, migrations and Cron Trigger configuration when changing deployment settings.
