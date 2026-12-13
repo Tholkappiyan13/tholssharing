@@ -8,6 +8,8 @@ TholsVault is a private personal digital locker for storing important documents,
 
 Deployment trigger: production branch is configured as `feature/tholsvault-foundation`.
 
+<!-- Harmless commit to trigger a fresh Cloudflare production deployment after Worker settings were saved. -->
+
 Cloudflare deployment configuration was updated for the current Cloudflare Vite plugin workflow.
 
 The current dashboard is a UI prototype. Authentication, database access, file storage, encryption, sharing, and expiry enforcement are not implemented yet.
