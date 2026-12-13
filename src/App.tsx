@@ -673,6 +673,32 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 </section>
               </div>}
 
+          {(vaultKeyStatus === null || !vaultKey || !!recoveryKeyOnce) && (
+            <div className="vault-gate" role="dialog" aria-modal="true" aria-labelledby="vault-gate-title">
+              <form className="vault-gate-card" onSubmit={event=>{event.preventDefault();if(vaultKeyStatus?.initialized)void unlockVault();else void initializeVaultSecurity(event);}}>
+                <div className="auth-mark"><LockKeyhole size={25}/></div>
+                <div className="auth-eyebrow">THOLSVault SECURITY</div>
+                <h2 id="vault-gate-title">{vaultKeyStatus === null ? "Checking vault…" : recoveryKeyOnce ? "Save your recovery key" : vaultKeyStatus.initialized ? "Unlock your vault" : "Secure your vault"}</h2>
+                {vaultKeyStatus === null ? <p>Preparing your private workspace.</p> : recoveryKeyOnce ? <>
+                  <p>Keep this recovery key somewhere safe. It is shown only once.</p>
+                  <input aria-label="Recovery key" readOnly value={recoveryKeyOnce}/>
+                  <button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(recoveryKeyOnce)}>Copy recovery key</button>
+                  <button type="button" className="auth-submit" onClick={()=>setRecoveryKeyOnce("")}>I've saved it — continue</button>
+                </> : vaultKeyStatus.initialized ? <>
+                  <p>Enter your vault passphrase to access encrypted documents.</p>
+                  <label>Vault passphrase<input type="password" autoComplete="current-password" autoFocus value={vaultPassphrase} onChange={event=>setVaultPassphrase(event.target.value)} placeholder="Vault passphrase"/></label>
+                  <label>Recovery key <input type="password" autoComplete="off" value={recoveryInput} onChange={event=>setRecoveryInput(event.target.value)} placeholder="Optional recovery key"/></label>
+                  <button className="auth-submit" type="submit" disabled={securityBusy || (!vaultPassphrase && !recoveryInput)}>{securityBusy?"Unlocking…":"Unlock vault"}</button>
+                </> : <>
+                  <p>Create a passphrase to encrypt your permanent documents.</p>
+                  <label>New vault passphrase<input type="password" autoComplete="new-password" minLength={12} maxLength={256} autoFocus required value={vaultPassphrase} onChange={event=>setVaultPassphrase(event.target.value)} placeholder="At least 12 characters"/></label>
+                  <button className="auth-submit" type="submit" disabled={securityBusy || vaultPassphrase.length<12}>{securityBusy?"Creating…":"Create vault key"}</button>
+                </>}
+                {securityMessage && <div className="auth-error" role="alert">{securityMessage}</div>}
+                {vaultKeyStatus === null && <span className="gate-spinner">Please wait</span>}
+              </form>
+            </div>
+          )}
           <footer className="footer"><span>© 2026 TholsVault</span><span><LockKeyhole size={13} /> Private by default</span><span>Built for your peace of mind</span></footer>
         </div>
       </main>
