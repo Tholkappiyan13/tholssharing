@@ -25,6 +25,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [overview, setOverview] = useState<{counts:{permanent:number;temporary:number;shared:number};recent:Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>} | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [query, setQuery] = useState("");
+  const [temporaryQuery, setTemporaryQuery] = useState("");
+  const [temporarySort, setTemporarySort] = useState("newest");
   const [files, setFiles] = useState<Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>>([]);
   const [filesLoading, setFilesLoading] = useState(false);
   const [filesLoaded, setFilesLoaded] = useState(false);
@@ -224,6 +226,10 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       await loadShares();
     } catch(error) { setShareError(error instanceof Error ? error.message : "Unable to revoke link."); }
   }
+
+  useEffect(() => {
+    void loadVaultKeyStatus();
+  }, []);
 
   useEffect(() => {
     if (active === "overview") void loadOverview();
@@ -459,7 +465,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           <div className="breadcrumb">Workspace <span>/</span> {current?.label}</div>
           <div className="top-actions">
             <div className="secure-indicator"><span /> Private workspace</div>
-            <button className="icon-button" aria-label="Security"><LockKeyhole size={17} /></button>
+            <button className="icon-button" aria-label="Security" onClick={() => setActive("security")}><LockKeyhole size={17} /></button>
             <button className="signout-button" onClick={onSignOut}>Sign out</button><div className="avatar small-avatar">T</div>
           </div>
         </header>
@@ -523,37 +529,17 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <div><div className="eyebrow">YOUR PRIVATE LIBRARY</div><h2>My documents</h2><p>Manage, organize and access your stored files.</p></div>
                 <button className="text-button" onClick={() => void loadFiles()}>↻ Refresh</button>
               </div>
-              <div className="document-controls">
-                <label className="document-search"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search documents by name…" /></label>
-                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category">{["All","Personal","Identity","Education","Employment","Finance","Medical","Other"].map((category) => <option key={category}>{category}</option>)}</select>
-                <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort documents"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select>
-              </div>
-              <div className="document-summary"><span><strong>{files.length}</strong> {files.length === 1 ? "document" : "documents"}</span><span>{filesLoading ? "Loading…" : `${visibleFiles.length} shown`}</span></div>
-              <form className="vault-upload-form" onSubmit={uploadSelectedFile}>
-                <label
-                  className={`vault-dropzone ${selectedFile ? "has-file" : ""}`}
-                  htmlFor="vault-file-picker"
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const dropped = event.dataTransfer.files?.[0];
-                    if (dropped) setSelectedFile(dropped);
-                  }}
-                >
-                  <span className="dropzone-icon"><UploadCloud size={27} /></span>
-                  <strong>{selectedFile ? selectedFile.name : "Drag and drop your file here"}</strong>
-                  <span>{selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} KB · Ready to upload` : "or choose a file from your device"}</span>
-                  <span className="dropzone-browse">Browse files</span>
-                  <small>PDF, JPG, PNG or TXT · Up to 10 MB</small>
-                </label>
-                <input className="vault-file-input" id="vault-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} />
-                <div className="vault-upload-actions">
-                  {selectedFile && <button className="text-button" type="button" onClick={() => { setSelectedFile(null); const picker = document.getElementById("vault-file-picker") as HTMLInputElement | null; if (picker) picker.value = ""; }}>Remove selection</button>}
-                  <button className="primary-button" type="submit" disabled={!selectedFile || uploading}>
-                    <UploadCloud size={17} /> {uploading ? "Uploading…" : "Upload to vault"}
-                  </button>
+              <form className="library-toolbar" onSubmit={uploadSelectedFile}>
+                <div className="document-controls">
+                  <label className="document-search"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search documents" /></label>
+                  <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Category">{["All","Personal","Identity","Education","Employment","Finance","Medical","Other"].map((category) => <option key={category}>{category}</option>)}</select>
+                  <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option></select>
+                  <input className="vault-file-input" id="vault-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} />
+                  <button className="primary-button compact-upload" type="button" onClick={() => document.getElementById("vault-file-picker")?.click()}><Plus size={16}/> Upload</button>
                 </div>
+                {selectedFile && <div className="selected-upload"><span>{selectedFile.name} · {(selectedFile.size/1024).toFixed(1)} KB</span><button className="text-button" type="button" onClick={() => {setSelectedFile(null);const picker=document.getElementById("vault-file-picker") as HTMLInputElement|null;if(picker)picker.value="";}}>Remove</button><button className="primary-button" type="submit" disabled={uploading}>{uploading?"Uploading…":"Save file"}</button></div>}
               </form>
+              <div className="document-summary"><span><strong>{files.length}</strong> {files.length === 1 ? "document" : "documents"}</span><span>{filesLoading ? "Loading…" : `${visibleFiles.length} shown`}</span></div>
               {fileMessage && <p role="status" style={{padding:"10px 12px",borderRadius:"8px",background:"#f1f5f9"}}>{fileMessage}</p>}
               {filesLoading ? <p>Loading your documents…</p> : files.length === 0 ? <div className="documents-empty"><FolderClosed size={30}/><strong>Your library is empty</strong><span>Upload a document to start organizing your private vault.</span></div> : visibleFiles.length === 0 ? <div className="documents-empty"><Search size={27}/><strong>No matching documents</strong><span>Try another name or category filter.</span></div> : (
                 <div className="file-list">
@@ -604,15 +590,19 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           ) : active === "temporary" ? (
             <section className="panel documents-panel temporary-panel" style={{padding:"28px",maxWidth:"100%"}}>
               <div className="documents-toolbar"><div><div className="eyebrow">AUTOMATIC EXPIRY STORAGE</div><h2>Temporary files</h2><p>Files become inaccessible at expiry and are scheduled for deletion.</p></div><button className="text-button" onClick={() => void loadTemporaryFiles()}>↻ Refresh</button></div>
-              <form className="temporary-upload-form" onSubmit={uploadTemporaryFile}>
-                <label className="temporary-picker" htmlFor="temporary-file-picker"><UploadCloud size={23}/><strong>{temporarySelection ? temporarySelection.name : "Choose a temporary file"}</strong><span>{temporarySelection ? (temporarySelection.size/1024).toFixed(1)+" KB selected" : "PDF, JPG, PNG or TXT · Up to 10 MB"}</span></label>
-                <input className="vault-file-input" id="temporary-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setTemporarySelection(event.target.files?.[0] ?? null)}/>
-                <label className="expiry-choice">Delete after<select value={expiryHours} onChange={(event) => setExpiryHours(event.target.value)}><option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
-                <button className="primary-button" type="submit" disabled={!temporarySelection || temporaryUploading}><Clock3 size={16}/>{temporaryUploading ? "Uploading…" : "Upload temporary file"}</button>
+              <form className="library-toolbar temporary-toolbar" onSubmit={uploadTemporaryFile}>
+                <div className="document-controls">
+                  <label className="document-search"><Search size={16}/><input value={temporaryQuery} onChange={event=>setTemporaryQuery(event.target.value)} placeholder="Search temporary files"/></label>
+                  <select value={temporarySort} onChange={event=>setTemporarySort(event.target.value)} aria-label="Sort temporary files"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="expiry">Expiring soon</option></select>
+                  <label className="expiry-choice">Delete after<select value={expiryHours} onChange={(event) => setExpiryHours(event.target.value)}><option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+                  <input className="vault-file-input" id="temporary-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setTemporarySelection(event.target.files?.[0] ?? null)}/>
+                  <button className="primary-button compact-upload" type="button" onClick={() => document.getElementById("temporary-file-picker")?.click()}><Plus size={16}/> Upload</button>
+                </div>
+                {temporarySelection && <div className="selected-upload"><span>{temporarySelection.name} · {(temporarySelection.size/1024).toFixed(1)} KB</span><button className="text-button" type="button" onClick={()=>{setTemporarySelection(null);const picker=document.getElementById("temporary-file-picker") as HTMLInputElement|null;if(picker)picker.value="";}}>Remove</button><button className="primary-button" type="submit" disabled={temporaryUploading}>{temporaryUploading?"Uploading…":"Save file"}</button></div>}
               </form>
               {fileMessage && <p role="status" className="temporary-message">{fileMessage}</p>}
-              <div className="document-summary"><span><strong>{temporaryFiles.length}</strong> active temporary files</span><span>{temporaryLoading ? "Loading…" : "Expiry enforced by server"}</span></div>
-              {temporaryLoading ? <div className="documents-empty"><Clock3 size={29}/><strong>Loading temporary files…</strong></div> : temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" title="Preview temporary file" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button><button className="danger-icon-button" title="Delete temporary file" onClick={() => void deleteTemporaryFile(file)}><Trash2 size={14}/></button></div></div>)}</div>}
+              <div className="document-summary"><span><strong>{temporaryFiles.filter(file=>file.file_name.toLowerCase().includes(temporaryQuery.trim().toLowerCase())).length}</strong> matching files</span><span>{temporaryLoading ? "Loading…" : "Expiry enforced by server"}</span></div>
+              {temporaryLoading ? <div className="documents-empty"><Clock3 size={29}/><strong>Loading temporary files…</strong></div> : temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.filter(file=>file.file_name.toLowerCase().includes(temporaryQuery.trim().toLowerCase())).sort((a,b)=>temporarySort==="expiry"?a.expires_at.localeCompare(b.expires_at):temporarySort==="oldest"?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at)).map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" title="Preview temporary file" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button><button className="danger-icon-button" title="Delete temporary file" onClick={() => void deleteTemporaryFile(file)}><Trash2 size={14}/></button></div></div>)}</div>}
               <div className="placeholder-note" style={{marginTop:"18px"}}><ShieldCheck size={17}/> Scheduled physical deletion requires the Cloudflare Cron Trigger to be enabled.</div>
             </section>
           ) : active === "security" ? (
