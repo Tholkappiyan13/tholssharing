@@ -36,6 +36,10 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("Personal");
   const [savingDetails, setSavingDetails] = useState(false);
+  const [temporaryFiles, setTemporaryFiles] = useState<Array<{id:string;file_name:string;mime_type:string;size_bytes:number;created_at:string;expires_at:string}>>([]);
+  const [temporarySelection, setTemporarySelection] = useState<File | null>(null);
+  const [expiryHours, setExpiryHours] = useState("24");
+  const [temporaryUploading, setTemporaryUploading] = useState(false);
   const [preview, setPreview] = useState<{fileName:string;mimeType:string;url?:string;text?:string} | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
@@ -53,6 +57,33 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     } finally {
       setFilesLoading(false);
     }
+  }
+
+  async function loadTemporaryFiles() {
+    const response = await fetch("/api/vault/temporary", {credentials:"same-origin"});
+    const data = await response.json() as {files?:typeof temporaryFiles;error?:string};
+    if (!response.ok) throw new Error(data.error || "Unable to load temporary files.");
+    setTemporaryFiles(data.files ?? []);
+  }
+
+  async function uploadTemporaryFile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!temporarySelection) return;
+    setTemporaryUploading(true); setFileMessage("");
+    try {
+      const form = new FormData();
+      form.append("file", temporarySelection);
+      form.append("expiryHours", expiryHours);
+      const response = await fetch("/api/vault/temporary", {method:"POST",credentials:"same-origin",body:form});
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Temporary upload failed.");
+      setTemporarySelection(null);
+      const picker = document.getElementById("temporary-file-picker") as HTMLInputElement | null;
+      if (picker) picker.value = "";
+      setFileMessage("Temporary file uploaded successfully.");
+      await loadTemporaryFiles();
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "Temporary upload failed."); }
+    finally { setTemporaryUploading(false); }
   }
 
   useEffect(() => { void loadFiles(); }, []);
@@ -320,6 +351,20 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 </form>
               </div>}
               <div className="placeholder-note" style={{marginTop:"20px"}}><ShieldCheck size={18} /> Test files only for now. Encryption and recovery are not implemented yet.</div>
+            </section>
+          ) : active === "temporary" ? (
+            <section className="panel documents-panel temporary-panel" style={{padding:"28px",maxWidth:"100%"}}>
+              <div className="documents-toolbar"><div><div className="eyebrow">AUTOMATIC EXPIRY STORAGE</div><h2>Temporary files</h2><p>Files become inaccessible at expiry and are scheduled for deletion.</p></div><button className="text-button" onClick={() => void loadTemporaryFiles()}>↻ Refresh</button></div>
+              <form className="temporary-upload-form" onSubmit={uploadTemporaryFile}>
+                <label className="temporary-picker" htmlFor="temporary-file-picker"><UploadCloud size={23}/><strong>{temporarySelection ? temporarySelection.name : "Choose a temporary file"}</strong><span>{temporarySelection ? (temporarySelection.size/1024).toFixed(1)+" KB selected" : "PDF, JPG, PNG or TXT · Up to 10 MB"}</span></label>
+                <input className="vault-file-input" id="temporary-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setTemporarySelection(event.target.files?.[0] ?? null)}/>
+                <label className="expiry-choice">Delete after<select value={expiryHours} onChange={(event) => setExpiryHours(event.target.value)}><option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+                <button className="primary-button" type="submit" disabled={!temporarySelection || temporaryUploading}><Clock3 size={16}/>{temporaryUploading ? "Uploading…" : "Upload temporary file"}</button>
+              </form>
+              {fileMessage && <p role="status" className="temporary-message">{fileMessage}</p>}
+              <div className="document-summary"><span><strong>{temporaryFiles.length}</strong> active temporary files</span><span>Expiry enforced by server</span></div>
+              {temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button></div></div>)}</div>}
+              <div className="placeholder-note" style={{marginTop:"18px"}}><ShieldCheck size={17}/> Scheduled physical deletion requires the Cloudflare Cron Trigger to be enabled.</div>
             </section>
           ) : (
             <section className="section-placeholder">
