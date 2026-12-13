@@ -290,7 +290,7 @@ export default {
       const previewMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/preview$/i);
       if (previewMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1",
+          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
         ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string }>();
         if (!row) return jsonError("File not found", 404);
         if (!new Set(["application/pdf", "image/jpeg", "image/png", "text/plain"]).has(row.mime_type)) {
@@ -311,7 +311,7 @@ export default {
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1",
+          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
         ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string }>();
         if (!row) return jsonError("File not found", 404);
         const object = await env.FILES.get(row.r2_object_key);
