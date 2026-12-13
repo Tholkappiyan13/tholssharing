@@ -407,6 +407,32 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               </div>}
               <div className="placeholder-note" style={{marginTop:"20px"}}><ShieldCheck size={18} /> Test files only for now. Encryption and recovery are not implemented yet.</div>
             </section>
+          ) : active === "shared" ? (
+            <section className="panel documents-panel temporary-panel" style={{padding:"28px",maxWidth:"100%"}}>
+              <div className="documents-toolbar">
+                <div><div className="eyebrow">LINKS YOU CONTROL</div><h2>Shared with others</h2><p>Manage access to files you've shared. You can revoke any link at any time.</p></div>
+                <button className="text-button" onClick={() => void loadShares().catch(error => setShareError(error instanceof Error ? error.message : "Unable to load links."))}>↻ Refresh</button>
+              </div>
+              {shareError && <p role="alert" className="auth-error">{shareError}</p>}
+              <div className="document-summary"><span><strong>{shares.filter(share => !share.revoked_at && new Date(share.expires_at).getTime() > Date.now() && (share.max_access_count == null || share.access_count < share.max_access_count)).length}</strong> active links</span><span>{shares.length} total links</span></div>
+              {!shares.length ? (
+                <div className="documents-empty"><Share2 size={30}/><strong>No shared links yet</strong><span>Open My documents and select Share on a file to create your first link.</span><button className="primary-button" onClick={() => setActive("documents")}>Go to my documents</button></div>
+              ) : (
+                <div className="file-list">
+                  {shares.map(share => {
+                    const expired = new Date(share.expires_at).getTime() <= Date.now();
+                    const exhausted = share.max_access_count != null && share.access_count >= share.max_access_count;
+                    const status = share.revoked_at ? "Revoked" : expired ? "Expired" : exhausted ? "Limit reached" : "Active";
+                    return <div className="file-row managed-file-row" key={share.id}>
+                      <span className="file-icon blue"><Link2 size={18}/></span>
+                      <div className="file-meta"><strong>{share.file_name}</strong><small>{share.allow_view ? "View" : ""}{share.allow_view && share.allow_download ? " · " : ""}{share.allow_download ? "Download" : ""}{share.password_protected ? " · Password protected" : ""} · {share.access_count}{share.max_access_count == null ? " accesses" : " / "+share.max_access_count+" accesses"} · Expires {new Date(share.expires_at).toLocaleString()}</small></div>
+                      <span className={status === "Active" ? "share-status-active" : "share-status-inactive"}>{status}</span>
+                      {!share.revoked_at && !expired && !exhausted && <button className="danger-icon-button" title="Revoke share link" onClick={() => void revokeShare(share.id)}><Trash2 size={15}/></button>}
+                    </div>;
+                  })}
+                </div>
+              )}
+            </section>
           ) : active === "temporary" ? (
             <section className="panel documents-panel temporary-panel" style={{padding:"28px",maxWidth:"100%"}}>
               <div className="documents-toolbar"><div><div className="eyebrow">AUTOMATIC EXPIRY STORAGE</div><h2>Temporary files</h2><p>Files become inaccessible at expiry and are scheduled for deletion.</p></div><button className="text-button" onClick={() => void loadTemporaryFiles()}>↻ Refresh</button></div>
