@@ -549,6 +549,7 @@ export default {
             "content-type": "application/octet-stream",
             "content-disposition": `attachment; filename="${encodeURIComponent(row.file_name)}"`,
             "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+            "x-vault-storage-mode": "temporary-plaintext",
           }});
         }
         if (!["1", "2"].includes(row.encryption_version ?? "") || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
