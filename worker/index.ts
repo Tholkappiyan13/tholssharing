@@ -54,8 +54,19 @@ async function hashSharePassword(password: string): Promise<string> {
   return `pbkdf2${hex(salt)}${hex(new Uint8Array(bits))}`;
 }
 async function verifySharePassword(password: string, stored: string): Promise<boolean> {
-  const [scheme, saltHex, expected] = stored.split("$");
-  if (scheme !== "pbkdf2" || !saltHex || !expected) return false;
+  const parts = stored.split("$");
+  let saltHex: string;
+  let expected: string;
+  if (parts.length === 3 && parts[0] === "pbkdf2") {
+    [, saltHex, expected] = parts;
+  } else if (parts.length === 1 && stored.startsWith("pbkdf2") && stored.length === 5 + 32 + 64) {
+    // Backward compatibility for links created before the separator-format fix.
+    saltHex = stored.slice(5, 37);
+    expected = stored.slice(37);
+  } else {
+    return false;
+  }
+  if (!/^[a-f0-9]{32}$/i.test(saltHex) || !/^[a-f0-9]{64}$/i.test(expected)) return false;
   const salt = new Uint8Array(saltHex.match(/.{2}/g)?.map((part) => parseInt(part, 16)) ?? []);
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, material, 256);
