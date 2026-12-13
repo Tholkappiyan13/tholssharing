@@ -364,35 +364,7 @@ export default {
       }
 
       if (url.pathname === "/api/vault/temporary" && request.method === "POST") {
-        return jsonError("Uploads are paused until browser-side encryption is connected. No new plaintext files will be stored.", 423);
-        const contentLength = Number(request.headers.get("content-length") ?? "0");
-        if (contentLength > MAX_FILE_SIZE + 128 * 1024) return jsonError("File exceeds the 10 MB limit", 413);
-        let form: FormData;
-        try { form = await request.formData(); } catch { return jsonError("Expected a multipart file upload", 400); }
-        const file = form.get("file");
-        const expiryHours = Number(form.get("expiryHours"));
-        if (!(file instanceof File) || file.size < 1) return jsonError("Choose a non-empty file", 400);
-        if (file.size > MAX_FILE_SIZE) return jsonError("File exceeds the 10 MB limit", 413);
-        if (!ALLOWED_TYPES.has(file.type)) return jsonError("Only PDF, JPG, PNG and TXT files are allowed", 415);
-        if (![1, 24, 72, 168, 720].includes(expiryHours)) return jsonError("Choose a valid expiry period", 400);
-        const id = crypto.randomUUID();
-        const objectKey = `owners/${ownerId}/temporary/${id}`;
-        const fileName = safeFileName(file.name);
-        const expiresAt = new Date(Date.now() + expiryHours * 60 * 60 * 1000).toISOString();
-        try {
-          await env.FILES.put(objectKey, await file.arrayBuffer(), {
-            httpMetadata: { contentType: file.type },
-            customMetadata: { ownerId, fileId: id, storageType: "temporary" },
-          });
-          await env.DB.prepare(
-            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, r2_object_key, mime_type, size_bytes, expires_at) VALUES (?, ?, ?, ?, 'Temporary', 'temporary', ?, ?, ?, ?)",
-          ).bind(id, ownerId, fileName, fileName, objectKey, file.type, file.size, expiresAt).run();
-          await recordAudit(env, ownerId, "temporary_file.uploaded", id);
-          return Response.json({ok:true,file:{id,file_name:fileName,mime_type:file.type,size_bytes:file.size,expires_at:expiresAt}}, {status:201});
-        } catch {
-          await env.FILES.delete(objectKey).catch(() => undefined);
-          return jsonError("Temporary upload could not be saved", 500);
-        }
+        return jsonError("Temporary uploads are paused until browser-side encryption is fully connected.", 423);
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "GET") {
@@ -407,37 +379,7 @@ export default {
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "POST") {
-        return jsonError("Uploads are paused until browser-side encryption is connected. No new plaintext files will be stored.", 423);
-        const contentLength = Number(request.headers.get("content-length") ?? "0");
-        if (contentLength > MAX_FILE_SIZE + 128 * 1024) return jsonError("File exceeds the 10 MB limit", 413);
-        let form: FormData;
-        try {
-          form = await request.formData();
-        } catch {
-          return jsonError("Expected a multipart file upload", 400);
-        }
-        const file = form.get("file");
-        if (!(file instanceof File) || file.size < 1) return jsonError("Choose a non-empty file", 400);
-        if (file.size > MAX_FILE_SIZE) return jsonError("File exceeds the 10 MB limit", 413);
-        if (!ALLOWED_TYPES.has(file.type)) return jsonError("Only PDF, JPG, PNG and TXT files are allowed", 415);
-
-        const id = crypto.randomUUID();
-        const objectKey = `owners/${ownerId}/${id}`;
-        const fileName = safeFileName(file.name);
-        try {
-          await env.FILES.put(objectKey, await file.arrayBuffer(), {
-            httpMetadata: { contentType: file.type },
-            customMetadata: { ownerId, fileId: id },
-          });
-          await env.DB.prepare(
-            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, r2_object_key, mime_type, size_bytes) VALUES (?, ?, ?, ?, ?, 'permanent', ?, ?, ?)",
-          ).bind(id, ownerId, fileName, fileName, "Personal", objectKey, file.type, file.size).run();
-          await recordAudit(env, ownerId, "file.uploaded", id);
-          return Response.json({ ok: true, file: { id, file_name: fileName, mime_type: file.type, size_bytes: file.size } }, { status: 201 });
-        } catch {
-          await env.FILES.delete(objectKey).catch(() => undefined);
-          return jsonError("Upload could not be saved. Please try again.", 500);
-        }
+        return jsonError("Uploads are paused until browser-side encryption is fully connected.", 423);
       }
 
       const fileActionMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)$/i);
