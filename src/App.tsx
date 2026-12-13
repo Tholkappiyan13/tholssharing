@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type React from "react";
+import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey } from "./lib/vault-crypto";
+import type { VaultKeyEnvelope, RecoveryKeyEnvelope } from "./lib/vault-crypto";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
   FolderClosed, HardDrive, LockKeyhole, Plus, Search, ShieldCheck,
@@ -54,6 +56,13 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [shareDownload, setShareDownload] = useState(false);
   const [sharePassword, setSharePassword] = useState("");
   const [shareLimit, setShareLimit] = useState("");
+  const [vaultKeyStatus, setVaultKeyStatus] = useState<{initialized:boolean;version:number|null;createdAt:string|null} | null>(null);
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [recoveryInput, setRecoveryInput] = useState("");
+  const [recoveryKeyOnce, setRecoveryKeyOnce] = useState("");
+  const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityMessage, setSecurityMessage] = useState("");
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
   async function loadFiles() {
@@ -107,6 +116,56 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     finally { setTemporaryUploading(false); }
   }
 
+  async function loadVaultKeyStatus() {
+    try {
+      const response = await fetch("/api/vault/key-status", {credentials:"same-origin"});
+      const data = await response.json() as {initialized:boolean;version:number|null;createdAt:string|null;error?:string};
+      if (!response.ok) throw new Error(data.error || "Unable to check vault security.");
+      setVaultKeyStatus(data);
+    } catch(error) {
+      setSecurityMessage(error instanceof Error ? error.message : "Unable to check vault security.");
+    }
+  }
+
+  async function initializeVaultSecurity(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSecurityBusy(true); setSecurityMessage(""); setRecoveryKeyOnce("");
+    try {
+      const setup = await createVaultKeySetup(vaultPassphrase);
+      const response = await fetch("/api/vault/key-setup", {
+        method:"POST", credentials:"same-origin",
+        headers:{"content-type":"application/json"},
+        body:JSON.stringify({passphraseEnvelope:setup.passphraseEnvelope,recoveryEnvelope:setup.recoveryEnvelope}),
+      });
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Unable to initialize vault security.");
+      setVaultKey(setup.vaultKey);
+      setRecoveryKeyOnce(setup.recoveryKey);
+      setVaultPassphrase("");
+      await loadVaultKeyStatus();
+      setSecurityMessage("Vault key created. Save the recovery key below before leaving this page.");
+    } catch(error) {
+      setSecurityMessage(error instanceof Error ? error.message : "Unable to initialize vault security.");
+    } finally { setSecurityBusy(false); }
+  }
+
+  async function unlockVault() {
+    setSecurityBusy(true); setSecurityMessage("");
+    try {
+      const response = await fetch("/api/vault/key-envelope", {credentials:"same-origin"});
+      const data = await response.json() as {passphraseEnvelope?:VaultKeyEnvelope;recoveryEnvelope?:RecoveryKeyEnvelope;error?:string};
+      if (!response.ok || !data.passphraseEnvelope || !data.recoveryEnvelope) throw new Error(data.error || "Unable to load vault key envelopes.");
+      const key = recoveryInput.trim()
+        ? await recoverVaultKey(recoveryInput, data.recoveryEnvelope)
+        : await unlockVaultWithPassphrase(vaultPassphrase, data.passphraseEnvelope);
+      setVaultKey(key);
+      setVaultPassphrase(""); setRecoveryInput("");
+      setSecurityMessage("Vault key unlocked in this browser session.");
+    } catch {
+      setSecurityMessage("Could not unlock the vault. Check your passphrase or recovery key.");
+    } finally { setSecurityBusy(false); }
+  }
+
   async function loadShares() {
     const response = await fetch("/api/vault/shares", {credentials:"same-origin"});
     const data = await response.json() as {shares?:any[];error?:string};
@@ -137,6 +196,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     if (active === "documents" && !filesLoaded) void loadFiles();
     if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();
     if (active === "shared") void loadShares().catch(error => setShareError(error instanceof Error ? error.message : "Unable to load links."));
+    if (active === "security") void loadVaultKeyStatus();
   }, [active, filesLoaded, temporaryLoaded]);
 
   async function uploadSelectedFile(event: React.FormEvent<HTMLFormElement>) {
@@ -446,6 +506,37 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
               <div className="document-summary"><span><strong>{temporaryFiles.length}</strong> active temporary files</span><span>{temporaryLoading ? "Loading…" : "Expiry enforced by server"}</span></div>
               {temporaryLoading ? <div className="documents-empty"><Clock3 size={29}/><strong>Loading temporary files…</strong></div> : temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" title="Preview temporary file" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button><button className="danger-icon-button" title="Delete temporary file" onClick={() => void deleteTemporaryFile(file)}><Trash2 size={14}/></button></div></div>)}</div>}
               <div className="placeholder-note" style={{marginTop:"18px"}}><ShieldCheck size={17}/> Scheduled physical deletion requires the Cloudflare Cron Trigger to be enabled.</div>
+            </section>
+          ) : active === "security" ? (
+            <section className="panel documents-panel" style={{padding:"28px",maxWidth:"100%"}}>
+              <div className="documents-toolbar"><div><div className="eyebrow">CLIENT-SIDE KEY PROTECTION</div><h2>Vault security</h2><p>Create or unlock the encryption key used to protect your documents.</p></div><button className="text-button" onClick={() => void loadVaultKeyStatus()}>↻ Refresh</button></div>
+              <div className="placeholder-note"><ShieldCheck size={18}/> This step protects the vault key. File uploads are still stored unencrypted until the next encryption integration milestone.</div>
+              {vaultKeyStatus?.initialized ? (
+                <div style={{marginTop:22}}>
+                  <div className="document-summary"><span>Vault key setup</span><strong>{vaultKey ? "Unlocked in this session" : "Initialized · Locked"}</strong></div>
+                  {!vaultKey && <form className="document-modal" style={{margin:"18px 0 0",maxWidth:520}} onSubmit={event=>{event.preventDefault();void unlockVault();}}>
+                    <h3>Unlock your vault</h3><p>Enter your vault passphrase, or paste your recovery key.</p>
+                    <label>Vault passphrase<input type="password" autoComplete="off" value={vaultPassphrase} onChange={event=>setVaultPassphrase(event.target.value)} placeholder="Your vault passphrase"/></label>
+                    <div style={{textAlign:"center",color:"#64748b",fontSize:13,margin:"8px 0"}}>OR USE RECOVERY KEY</div>
+                    <label>Recovery key<input type="password" autoComplete="off" value={recoveryInput} onChange={event=>setRecoveryInput(event.target.value)} placeholder="Paste your 32-byte recovery key"/></label>
+                    <button className="primary-button" type="submit" disabled={securityBusy || (!vaultPassphrase && !recoveryInput)}>{securityBusy ? "Unlocking…" : "Unlock vault key"}</button>
+                  </form>}
+                  {vaultKey && <div className="privacy-note" style={{marginTop:18}}><ShieldCheck size={18}/><span><strong>Vault key is unlocked</strong><small>The key remains in this page's memory and is cleared when you sign out or reload.</small></span></div>}
+                </div>
+              ) : (
+                <form className="document-modal" style={{margin:"22px 0 0",maxWidth:560}} onSubmit={initializeVaultSecurity}>
+                  <h3>Initialize vault encryption</h3><p>Create a strong passphrase. A separate recovery key will be generated once and shown only on this screen.</p>
+                  <label>Vault passphrase<input type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={vaultPassphrase} onChange={event=>setVaultPassphrase(event.target.value)} placeholder="At least 12 characters"/></label>
+                  <button className="primary-button" type="submit" disabled={securityBusy || vaultPassphrase.length < 12}>{securityBusy ? "Creating secure key…" : "Create vault key"}</button>
+                </form>
+              )}
+              {recoveryKeyOnce && <div className="share-link-panel" style={{marginTop:20}}>
+                <strong>Save your one-time recovery key</strong><p>This key is required if you forget your passphrase. It cannot be shown again after leaving this page.</p>
+                <div className="share-link-copy"><input readOnly aria-label="One-time recovery key" value={recoveryKeyOnce}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(recoveryKeyOnce)}>Copy key</button></div>
+                <small>Store it somewhere safe and separate from your vault passphrase. Do not share it.</small>
+              </div>}
+              {securityMessage && <p role="status" style={{padding:"12px",borderRadius:8,background:"#f1f5f9",marginTop:16}}>{securityMessage}</p>}
+              <div className="placeholder-note" style={{marginTop:20}}>Do not upload real identity or financial documents yet. Encryption is not active on the upload pipeline.</div>
             </section>
           ) : (
             <section className="section-placeholder">
