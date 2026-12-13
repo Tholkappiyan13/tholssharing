@@ -1,6 +1,4 @@
 import { betterAuth } from "better-auth";
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
-
 interface Env {
   DB: D1Database;
   FILES: R2Bucket;
@@ -174,7 +172,7 @@ export default {
         const objectKey = `owners/${ownerId}/${id}`;
         const fileName = safeFileName(file.name);
         try {
-          await env.FILES.put(objectKey, file.stream(), {
+          await env.FILES.put(objectKey, file, {
             httpMetadata: { contentType: file.type },
             customMetadata: { ownerId, fileId: id },
           });
@@ -197,12 +195,13 @@ export default {
         if (!row) return jsonError("File not found", 404);
         const object = await env.FILES.get(row.r2_object_key);
         if (!object) return jsonError("Stored file is unavailable", 404);
-        const headers = new Headers();
-        object.writeHttpMetadata(headers);
-        headers.set("content-type", row.mime_type);
-        headers.set("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.file_name)}`);
-        headers.set("cache-control", "private, no-store");
-        return new Response(object.body, { headers });
+        const headers = new Headers({
+          "content-type": row.mime_type,
+          "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(row.file_name),
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+        });
+        return new Response(await object.arrayBuffer(), { headers });
       }
 
       return jsonError("Vault endpoint not found", 404);
