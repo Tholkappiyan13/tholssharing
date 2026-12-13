@@ -6,6 +6,8 @@ TholsVault is a private personal digital locker for storing important documents,
 
 **Foundation prototype — not ready for real personal documents.**
 
+Deployment trigger: production branch is configured as `feature/tholsvault-foundation`.
+
 The current dashboard is a UI prototype. Authentication, database access, file storage, encryption, sharing, and expiry enforcement are not implemented yet.
 
 ## Architecture
