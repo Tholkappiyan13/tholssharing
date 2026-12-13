@@ -345,7 +345,40 @@ export default {
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "POST") {
-        return jsonError("Uploads are paused until browser-side encryption is fully connected.", 423);
+        let form: FormData;
+        try { form = await request.formData(); } catch { return jsonError("Invalid encrypted upload form.", 400); }
+        const file = form.get("file");
+        const fileId = form.get("fileId");
+        const fileNameValue = form.get("fileName");
+        const mimeType = form.get("mimeType");
+        const originalSizeValue = form.get("originalSize");
+        const iv = form.get("iv");
+        const originalSize = Number(originalSizeValue);
+        if (!(file instanceof File) || typeof fileId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)) return jsonError("Invalid encrypted file or file ID.", 400);
+        if (typeof fileNameValue !== "string" || !fileNameValue.trim() || fileNameValue.length > 180) return jsonError("Invalid file name.", 400);
+        if (typeof mimeType !== "string" || !ALLOWED_TYPES.has(mimeType)) return jsonError("Unsupported file type.", 415);
+        if (!Number.isSafeInteger(originalSize) || originalSize < 1 || originalSize > MAX_FILE_SIZE) return jsonError("File size must be between 1 byte and 10 MB.", 413);
+        if (!isBase64Url(iv, 16, 16) || file.size !== originalSize + 16) return jsonError("Encrypted file metadata is invalid.", 400);
+        const keyEnvelope = await env.DB.prepare("SELECT owner_id FROM vault_key_envelopes WHERE owner_id = ? LIMIT 1").bind(ownerId).first<{owner_id:string}>();
+        if (!keyEnvelope) return jsonError("Initialize vault security before uploading.", 409);
+        const existing = await env.DB.prepare("SELECT id FROM vault_files WHERE id = ? LIMIT 1").bind(fileId).first<{id:string}>();
+        if (existing) return jsonError("File ID already exists. Retry the upload.", 409);
+        const safeName = safeFileName(fileNameValue);
+        const objectKey = ownerId + "/" + fileId;
+        try {
+          await env.FILES.put(objectKey, await file.arrayBuffer(), {
+            httpMetadata: { contentType: "application/octet-stream" },
+            customMetadata: { encryptionVersion: "1", fileId },
+          });
+          await env.DB.prepare(
+            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, status, r2_object_key, mime_type, size_bytes, encryption_version, encryption_iv) VALUES (?, ?, ?, ?, 'Personal', 'permanent', 'active', ?, ?, ?, '1', ?)"
+          ).bind(fileId, ownerId, safeName, safeName, objectKey, mimeType, originalSize, iv).run();
+          await recordAudit(env, ownerId, "file.encrypted_uploaded", fileId);
+          return Response.json({ ok: true, file: { id: fileId, file_name: safeName, mime_type: mimeType, size_bytes: originalSize } }, { status: 201 });
+        } catch {
+          await env.FILES.delete(objectKey).catch(() => undefined);
+          return jsonError("Encrypted upload could not be saved. Please retry.", 500);
+        }
       }
 
       const fileActionMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)$/i);
@@ -398,11 +431,13 @@ export default {
         const object = await env.FILES.get(row.r2_object_key);
         if (!object) return jsonError("Stored file is unavailable", 404);
         const headers = new Headers({
-          "content-type": row.mime_type,
-          "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent(row.file_name),
+          "content-type": "application/octet-stream",
+          "content-disposition": "attachment; filename=\"encrypted.bin\"",
           "cache-control": "private, no-store",
           "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
+          "x-vault-file-id": row.id,
+          "x-vault-iv": row.encryption_iv,
         });
         return new Response(await object.arrayBuffer(), { headers });
       }
@@ -417,10 +452,12 @@ export default {
         const object = await env.FILES.get(row.r2_object_key);
         if (!object) return jsonError("Stored file is unavailable", 404);
         const headers = new Headers({
-          "content-type": row.mime_type,
-          "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(row.file_name),
+          "content-type": "application/octet-stream",
+          "content-disposition": "attachment; filename=\"encrypted.bin\"",
           "cache-control": "private, no-store",
           "x-content-type-options": "nosniff",
+          "x-vault-file-id": row.id,
+          "x-vault-iv": row.encryption_iv,
         });
         return new Response(await object.arrayBuffer(), { headers });
       }
