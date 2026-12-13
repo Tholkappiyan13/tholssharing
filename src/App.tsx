@@ -729,6 +729,7 @@ type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
 
 
 function PublicSharePage({token}:{token:string}) {
+  const [copyFeedback] = useState("");
   const [info,setInfo]=useState<any>(null);
   const [shareSecret,setShareSecret]=useState("");
   const [message,setMessage]=useState("Loading shared file…");
