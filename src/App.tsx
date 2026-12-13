@@ -316,33 +316,17 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       }
       if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
         const plainBlob = await response.blob();
-        if (file.mime_type === "text/plain") setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await plainBlob.text()});
-        else setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(plainBlob)});
+        if (file.mime_type === "text/plain") {
+          setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await plainBlob.text()});
+        } else {
+          setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(plainBlob)});
+        }
         return;
       }
-      if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before previewing documents."); return; }
-      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
-        const plainBlob = await response.blob();
-        const plainUrl = URL.createObjectURL(plainBlob);
-        const plainAnchor = document.createElement("a");
-        plainAnchor.href = plainUrl; plainAnchor.download = file.file_name; plainAnchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(plainUrl), 1000);
-        return;
-      }
-      if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before downloading documents."); return; }
-      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
-        const plainBlob = await response.blob();
-        const plainUrl = URL.createObjectURL(plainBlob);
-        const plainAnchor = document.createElement("a");
-        plainAnchor.href = plainUrl;
-        plainAnchor.download = file.file_name;
-        plainAnchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(plainUrl), 1000);
-        return;
-      }
-      if (!vaultKey) {
+      const key = vaultKey;
+      if (!key) {
         setActive("security");
-        setFileMessage("Unlock vault security before downloading permanent documents.");
+        setFileMessage("Unlock vault security before previewing permanent documents.");
         return;
       }
       const returnedFileId = response.headers.get("x-vault-file-id");
@@ -355,13 +339,13 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const metadataHeader = response.headers.get("x-vault-encryption-metadata");
         if (!metadataHeader) throw new Error("Per-document encryption metadata is missing.");
         const metadata = JSON.parse(metadataHeader) as PerFileKeyMetadata;
-        plaintext = await decryptFileWithPerFileKey(ciphertext, iv, metadata, vaultKey, file.id);
+        plaintext = await decryptFileWithPerFileKey(ciphertext, iv, metadata, key, file.id);
       } else if (encryptionVersion === "1") {
-        plaintext = await decryptFileBytes(ciphertext, iv, vaultKey, file.id);
+        plaintext = await decryptFileBytes(ciphertext, iv, key, file.id);
       } else {
         throw new Error("This document uses an unsupported encryption version.");
       }
-      const blob = new Blob([plaintext], { type: file.mime_type });
+      const blob = new Blob([plaintext], {type:file.mime_type});
       if (file.mime_type === "text/plain") {
         setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await blob.text()});
       } else {
@@ -369,7 +353,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       }
     } catch (error) {
       setFileMessage(error instanceof Error ? error.message : "Preview could not be opened.");
-    } finally { setPreviewLoading(false); }
+    } finally {
+      setPreviewLoading(false);
+    }
   }
 
   useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
