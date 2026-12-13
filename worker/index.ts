@@ -37,6 +37,21 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
+async function cleanupExpiredTemporaryFiles(env: Env): Promise<number> {
+  const expired = await env.DB.prepare(
+    "SELECT id, owner_id, r2_object_key FROM vault_files WHERE storage_type = 'temporary' AND status IN ('active', 'expired', 'deleting') AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') LIMIT 100",
+  ).all<{id:string;owner_id:string;r2_object_key:string}>();
+  let deleted = 0;
+  for (const row of expired.results ?? []) {
+    await env.DB.prepare("UPDATE vault_files SET status = 'deleting', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND storage_type = 'temporary'").bind(row.id).run();
+    await env.FILES.delete(row.r2_object_key);
+    await env.DB.prepare("DELETE FROM vault_files WHERE id = ? AND storage_type = 'temporary' AND status = 'deleting'").bind(row.id).run();
+    await recordAudit(env, row.owner_id, "temporary_file.expired_deleted", row.id);
+    deleted += 1;
+  }
+  return deleted;
+}
+
 function createAuth(env: Env) {
   return betterAuth({
     database: env.DB,
@@ -68,6 +83,10 @@ async function recordAudit(
 }
 
 export default {
+  async scheduled(_controller: { cron: string }, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+    await cleanupExpiredTemporaryFiles(env);
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
@@ -145,6 +164,46 @@ export default {
           user: { id: session.user.id, name: session.user.name, email: session.user.email },
           access: "owner",
         });
+      }
+
+      if (url.pathname === "/api/vault/temporary" && request.method === "GET") {
+        try {
+          const result = await env.DB.prepare(
+            "SELECT id, file_name, category, mime_type, size_bytes, created_at, expires_at FROM vault_files WHERE owner_id = ? AND storage_type = 'temporary' AND status = 'active' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ORDER BY expires_at ASC LIMIT 200",
+          ).bind(ownerId).all();
+          return Response.json({ files: result.results ?? [] });
+        } catch { return jsonError("Unable to list temporary files", 500); }
+      }
+
+      if (url.pathname === "/api/vault/temporary" && request.method === "POST") {
+        const contentLength = Number(request.headers.get("content-length") ?? "0");
+        if (contentLength > MAX_FILE_SIZE + 128 * 1024) return jsonError("File exceeds the 10 MB limit", 413);
+        let form: FormData;
+        try { form = await request.formData(); } catch { return jsonError("Expected a multipart file upload", 400); }
+        const file = form.get("file");
+        const expiryHours = Number(form.get("expiryHours"));
+        if (!(file instanceof File) || file.size < 1) return jsonError("Choose a non-empty file", 400);
+        if (file.size > MAX_FILE_SIZE) return jsonError("File exceeds the 10 MB limit", 413);
+        if (!ALLOWED_TYPES.has(file.type)) return jsonError("Only PDF, JPG, PNG and TXT files are allowed", 415);
+        if (![1, 24, 72, 168, 720].includes(expiryHours)) return jsonError("Choose a valid expiry period", 400);
+        const id = crypto.randomUUID();
+        const objectKey = `owners/${ownerId}/temporary/${id}`;
+        const fileName = safeFileName(file.name);
+        const expiresAt = new Date(Date.now() + expiryHours * 60 * 60 * 1000).toISOString();
+        try {
+          await env.FILES.put(objectKey, await file.arrayBuffer(), {
+            httpMetadata: { contentType: file.type },
+            customMetadata: { ownerId, fileId: id, storageType: "temporary" },
+          });
+          await env.DB.prepare(
+            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, r2_object_key, mime_type, size_bytes, expires_at) VALUES (?, ?, ?, ?, 'Temporary', 'temporary', ?, ?, ?, ?)",
+          ).bind(id, ownerId, fileName, fileName, objectKey, file.type, file.size, expiresAt).run();
+          await recordAudit(env, ownerId, "temporary_file.uploaded", id);
+          return Response.json({ok:true,file:{id,file_name:fileName,mime_type:file.type,size_bytes:file.size,expires_at:expiresAt}}, {status:201});
+        } catch {
+          await env.FILES.delete(objectKey).catch(() => undefined);
+          return jsonError("Temporary upload could not be saved", 500);
+        }
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "GET") {
