@@ -189,7 +189,7 @@ export default {
         }
       }
 
-      const downloadMatch = url.pathname.match(/^\\/api\\/vault\\/files\\/([0-9a-f-]+)\\/download$/i);
+      const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
           "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1",
