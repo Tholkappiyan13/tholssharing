@@ -3,8 +3,8 @@ import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
 
 export default defineConfig({
-  plugins: [react(), cloudflare({ viteEnvironment: { name: "worker" } })],
+  plugins: [react(), cloudflare()],
   environments: {
-    worker: { build: { sourcemap: true } },
+    ssr: { build: { sourcemap: true } },
   },
 });
