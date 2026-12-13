@@ -149,6 +149,7 @@ export default {
     // explicitly shared object and never establish an owner session.
     const publicShareMatch = url.pathname.match(/^\/api\/share\/([a-f0-9]{64})(?:\/(view|download))?$/i);
     if (publicShareMatch) {
+      return jsonError("Public sharing is temporarily paused while end-to-end encryption is being completed.", 423);
       const tokenHash = await sha256Hex(publicShareMatch[1]);
       const share = await env.DB.prepare(
         "SELECT s.id, s.file_id, s.owner_id, s.password_hash, s.allow_view, s.allow_download, s.max_access_count, s.access_count, s.expires_at, s.revoked_at, f.file_name, f.mime_type, f.size_bytes, f.r2_object_key FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.token_hash = ? AND f.status = 'active' AND (f.storage_type = 'permanent' OR f.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
