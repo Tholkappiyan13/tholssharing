@@ -578,7 +578,7 @@ function App() {
     setPassword("");
   }
 
-  const publicShare = window.location.pathname.match(/^\\/share\\/([a-f0-9]{64})\\/?$/i);
+  const publicShare = window.location.pathname.match(/^\/share\/([a-f0-9]{64})\/?$/i);
   if (publicShare) return <PublicSharePage token={publicShare[1]} />;
 
   if (checking) {
