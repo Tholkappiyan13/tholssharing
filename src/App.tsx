@@ -492,7 +492,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         <header className="topbar">
           <div className="breadcrumb">Workspace <span>/</span> {current?.label}</div>
           <div className="top-actions">
-            <div className="secure-indicator"><span /> Private workspace</div>
+            <div className="secure-indicator"><span className={storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "online" : "offline"} /> {storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "Storage connected" : storageLoading ? "Checking storage" : "Storage issue"}</div>
             <button className="icon-button" aria-label="Security" onClick={() => setActive("security")}><LockKeyhole size={17} /></button>
             <button className="signout-button" onClick={onSignOut}>Sign out</button><div className="avatar small-avatar">T</div>
           </div>
