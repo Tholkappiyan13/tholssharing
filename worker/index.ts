@@ -51,14 +51,6 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === "/api/config-check") {
-      return Response.json({
-        betterAuthSecretPresent: Boolean(env.BETTER_AUTH_SECRET),
-        betterAuthUrlPresent: Boolean(env.BETTER_AUTH_URL),
-        ownerSetupSecretPresent: Boolean(env.OWNER_SETUP_SECRET),
-      });
-    }
-
     if (url.pathname === "/api/health") {
       try {
         await env.DB.prepare("SELECT 1").first();
@@ -160,7 +152,33 @@ export default {
       }
     }
 
-    if (url.pathname.startsWith("/api/auth/")) {
+    if (url.pathname.startsWith("/api/vault/")) {
+      if (!env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
+        return jsonError("Authentication is not configured", 503);
+      }
+
+      const auth = createAuth(env);
+      const session = await auth.api.getSession({ headers: request.headers });
+
+      if (!session?.user) {
+        return jsonError("Authentication required", 401);
+      }
+
+      if (url.pathname === "/api/vault/me" && request.method === "GET") {
+        return Response.json({
+          user: {
+            id: session.user.id,
+            name: session.user.name,
+            email: session.user.email,
+          },
+          access: "owner",
+        });
+      }
+
+      return jsonError("Vault endpoint not found", 404);
+    }
+
+        if (url.pathname.startsWith("/api/auth/")) {
       if (!env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
         return jsonError("Authentication is not configured", 503);
       }
