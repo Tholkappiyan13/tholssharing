@@ -13,7 +13,7 @@ The current dashboard is a UI prototype. Authentication, database access, file s
 ## Architecture
 
 - **Frontend:** React, Vite, TypeScript, Tailwind-ready styling
-- **Runtime/API:** Cloudflare Workers using the Cloudflare Vite plugin
+- **Runtime/API:** Cloudflare Workers using Cloudflare Vite plugin v2 and the `cf` CLI
 - **Database:** Cloudflare D1 (planned)
 - **Object storage:** Private Cloudflare R2 bucket (planned)
 - **Expiry processing:** Cloudflare Cron Triggers (planned)
@@ -56,4 +56,15 @@ GET /api/health
 
 ## Cloudflare resources
 
-No production Cloudflare resources or credentials are configured in this repository yet. D1 and R2 bindings will be added after creating the resources in the correct Cloudflare account.
+No production D1/R2 resources or application secrets are configured in this repository yet.
+
+## Cloudflare deployment
+
+This project uses Cloudflare Vite plugin v2 and `cloudflare.config.ts` (not legacy `wrangler.jsonc`). In Cloudflare Workers Builds, use:
+
+- Production branch: `feature/tholsvault-foundation` during initial development
+- Build command: `npm run build`
+- Deploy command: `npx cf deploy --prebuilt --mode production`
+- Root directory: `/`
+
+The build script runs TypeScript checks and `cf build`; the deploy command publishes that prebuilt output. D1 and R2 bindings will be added after creating the resources in the correct Cloudflare account.
