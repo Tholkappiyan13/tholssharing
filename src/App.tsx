@@ -3,7 +3,7 @@ import type React from "react";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
   FolderClosed, HardDrive, LockKeyhole, Plus, Search, ShieldCheck,
-  Share2, Shield, Sparkles, UploadCloud, MoreHorizontal, Pencil, Trash2
+  Share2, Shield, Sparkles, UploadCloud, MoreHorizontal, Pencil, Trash2, Link2
 } from "lucide-react";
 
 type Section = "overview" | "documents" | "temporary" | "shared" | "security";
@@ -45,6 +45,15 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [temporaryUploading, setTemporaryUploading] = useState(false);
   const [preview, setPreview] = useState<{fileName:string;mimeType:string;url?:string;text?:string} | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [shares, setShares] = useState<any[]>([]);
+  const [shareTarget, setShareTarget] = useState<{id:string;file_name:string}|null>(null);
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [shareExpiry, setShareExpiry] = useState("24");
+  const [shareView, setShareView] = useState(true);
+  const [shareDownload, setShareDownload] = useState(false);
+  const [sharePassword, setSharePassword] = useState("");
+  const [shareLimit, setShareLimit] = useState("");
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
   async function loadFiles() {
@@ -356,7 +365,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                   {visibleFiles.map((file) => <div className="file-row managed-file-row" key={file.id}>
                     <span className="file-icon blue"><FileText size={18} /></span>
                     <div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
-                    <div className="file-actions"><button className="text-button" title="Preview document" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" title="Edit name and category" onClick={() => openEditDocument(file)}><Pencil size={14}/><span>Edit</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /><span>Download</span></button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
+                    <div className="file-actions"><button className="text-button" title="Preview document" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" title="Create share link" onClick={() => {setShareTarget({id:file.id,file_name:file.file_name});setShareUrl("");setShareError("");}}><Link2 size={14}/><span>Share</span></button><button className="text-button" title="Edit name and category" onClick={() => openEditDocument(file)}><Pencil size={14}/><span>Edit</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /><span>Download</span></button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
                   </div>)}
                 </div>
               )}
@@ -396,6 +405,19 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
             </section>
           )}
 
+          {shareTarget && <div className="modal-backdrop" onMouseDown={event => {if(event.target===event.currentTarget)setShareTarget(null);}}>
+            <form className="document-modal" onSubmit={makeShare}>
+              <div className="modal-kicker">SECURE FILE SHARING</div><h3>Create share link</h3><p>Share only <strong>{shareTarget.file_name}</strong>.</p>
+              <label>Expires after<select value={shareExpiry} onChange={event=>setShareExpiry(event.target.value)}><option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+              <label><input type="checkbox" checked={shareView} onChange={event=>setShareView(event.target.checked)}/> Allow viewing</label>
+              <label><input type="checkbox" checked={shareDownload} onChange={event=>setShareDownload(event.target.checked)}/> Allow downloading</label>
+              <label>Maximum accesses (optional)<input type="number" min="1" max="10000" value={shareLimit} onChange={event=>setShareLimit(event.target.value)} placeholder="Unlimited"/></label>
+              <label>Password (optional, minimum 8 characters)<input type="password" minLength={8} maxLength={128} value={sharePassword} onChange={event=>setSharePassword(event.target.value)} placeholder="Protect this link"/></label>
+              {shareError && <p className="auth-error">{shareError}</p>}
+              {shareUrl && <div className="temporary-message"><strong>Copy this link now:</strong><input readOnly value={shareUrl}/><button type="button" className="primary-button" onClick={()=>void navigator.clipboard.writeText(shareUrl)}>Copy link</button><small>The full link is shown only once.</small></div>}
+              <div className="modal-actions"><button type="button" className="text-button" onClick={()=>setShareTarget(null)}>Close</button><button type="submit" className="primary-button" disabled={!!shareUrl || (!shareView && !shareDownload)}>Create link</button></div>
+            </form>
+          </div>}
           {preview && <div className="preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
                 <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
                   <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
