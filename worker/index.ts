@@ -37,6 +37,32 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
+
+function randomToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function hashSharePassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, material, 256);
+  const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `pbkdf2${hex(salt)}${hex(new Uint8Array(bits))}`;
+}
+async function verifySharePassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, saltHex, expected] = stored.split("$");
+  if (scheme !== "pbkdf2" || !saltHex || !expected) return false;
+  const salt = new Uint8Array(saltHex.match(/.{2}/g)?.map((part) => parseInt(part, 16)) ?? []);
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, material, 256);
+  const actual = Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return constantTimeEqual(actual, expected);
+}
+
 async function cleanupExpiredTemporaryFiles(env: Env): Promise<number> {
   const expired = await env.DB.prepare(
     "SELECT id, owner_id, r2_object_key FROM vault_files WHERE storage_type = 'temporary' AND status IN ('active', 'expired', 'deleting') AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') LIMIT 100",
@@ -89,6 +115,47 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+
+    // Public share metadata and file access. These routes expose only a single,
+    // explicitly shared object and never establish an owner session.
+    const publicShareMatch = url.pathname.match(/^\/api\/share\/([a-f0-9]{64})(?:\/(view|download))?$/i);
+    if (publicShareMatch) {
+      const tokenHash = await sha256Hex(publicShareMatch[1]);
+      const share = await env.DB.prepare(
+        "SELECT s.id, s.file_id, s.owner_id, s.password_hash, s.allow_view, s.allow_download, s.max_access_count, s.access_count, s.expires_at, s.revoked_at, f.file_name, f.mime_type, f.size_bytes, f.r2_object_key FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.token_hash = ? AND f.status = 'active' AND (f.storage_type = 'permanent' OR f.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+      ).bind(tokenHash).first<{id:string;file_id:string;owner_id:string;password_hash:string|null;allow_view:number;allow_download:number;max_access_count:number|null;access_count:number;expires_at:string;revoked_at:string|null;file_name:string;mime_type:string;size_bytes:number;r2_object_key:string}>();
+      if (!share || share.revoked_at || share.expires_at <= new Date().toISOString() || (share.max_access_count !== null && share.access_count >= share.max_access_count)) return jsonError("This share link is unavailable or has expired.", 404);
+      if (!publicShareMatch[2] && request.method === "GET") {
+        return Response.json({file:{file_name:share.file_name,mime_type:share.mime_type,size_bytes:share.size_bytes},allowView:!!share.allow_view,allowDownload:!!share.allow_download,requiresPassword:!!share.password_hash,expiresAt:share.expires_at});
+      }
+      const action = publicShareMatch[2];
+      if (action && request.method === "POST") {
+        if ((action === "view" && !share.allow_view) || (action === "download" && !share.allow_download)) return jsonError("This action is not allowed for this link.", 403);
+        let body: {password?:unknown} = {};
+        try { body = await request.json() as {password?:unknown}; } catch { return jsonError("Invalid request.", 400); }
+        if (share.password_hash) {
+          if (typeof body.password !== "string" || !(await verifySharePassword(body.password, share.password_hash))) return jsonError("Incorrect password.", 401);
+        }
+        const used = await env.DB.prepare(
+          "UPDATE file_shares SET access_count = access_count + 1 WHERE id = ? AND revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND (max_access_count IS NULL OR access_count < max_access_count)",
+        ).bind(share.id).run();
+        if (used.meta.changes !== 1) return jsonError("This share link has reached its access limit or expired.", 410);
+        const object = await env.FILES.get(share.r2_object_key);
+        if (!object) return jsonError("Shared file is unavailable.", 404);
+        await recordAudit(env, share.owner_id, "share.file_accessed", share.file_id);
+        const disposition = action === "download" ? "attachment" : "inline";
+        const headers = new Headers({
+          "content-type": share.mime_type,
+          "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(share.file_name),
+          "cache-control": "no-store, private",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        });
+        return new Response(await object.arrayBuffer(), {headers});
+      }
+      return jsonError("Method not allowed", 405);
+    }
 
     if (url.pathname === "/api/health") {
       try {
@@ -158,6 +225,44 @@ export default {
       const session = await createAuth(env).api.getSession({ headers: request.headers });
       if (!session?.user) return jsonError("Authentication required", 401);
       const ownerId = session.user.id;
+
+
+      if (url.pathname === "/api/vault/shares" && request.method === "GET") {
+        const result = await env.DB.prepare(
+          "SELECT s.id, s.file_id, f.file_name, s.allow_view, s.allow_download, s.max_access_count, s.access_count, s.expires_at, s.revoked_at, s.created_at, CASE WHEN s.password_hash IS NULL THEN 0 ELSE 1 END AS password_protected FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.owner_id = ? ORDER BY s.created_at DESC LIMIT 200",
+        ).bind(ownerId).all();
+        return Response.json({shares:result.results ?? []});
+      }
+      if (url.pathname === "/api/vault/shares" && request.method === "POST") {
+        let body: {fileId?:unknown;expiresHours?:unknown;allowView?:unknown;allowDownload?:unknown;maxAccessCount?:unknown;password?:unknown};
+        try { body = await request.json() as typeof body; } catch { return jsonError("Invalid JSON body",400); }
+        if (typeof body.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.fileId)) return jsonError("Choose a valid document.",400);
+        const expiresHours = Number(body.expiresHours);
+        if (![1,24,72,168,720].includes(expiresHours)) return jsonError("Choose a valid link expiry.",400);
+        const allowView = body.allowView !== false;
+        const allowDownload = body.allowDownload === true;
+        if (!allowView && !allowDownload) return jsonError("Allow viewing or downloading.",400);
+        const maxAccessCount = body.maxAccessCount === null || body.maxAccessCount === undefined || body.maxAccessCount === "" ? null : Number(body.maxAccessCount);
+        if (maxAccessCount !== null && (!Number.isInteger(maxAccessCount) || maxAccessCount < 1 || maxAccessCount > 10000)) return jsonError("Access limit must be between 1 and 10,000.",400);
+        if (body.password !== undefined && body.password !== "" && (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128)) return jsonError("Share password must be 8–128 characters.",400);
+        const file = await env.DB.prepare("SELECT id, storage_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string}>();
+        if (!file) return jsonError("Document not found or expired.",404);
+        const token = randomToken();
+        const tokenHash = await sha256Hex(token);
+        const passwordHash = typeof body.password === "string" && body.password ? await hashSharePassword(body.password) : null;
+        const expiresAt = new Date(Date.now() + expiresHours * 3600000).toISOString();
+        const id = crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO file_shares (id,file_id,owner_id,token_hash,password_hash,allow_view,allow_download,max_access_count,expires_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,file.id,ownerId,tokenHash,passwordHash,allowView?1:0,allowDownload?1:0,maxAccessCount,expiresAt).run();
+        await recordAudit(env,ownerId,"share.created",file.id);
+        return Response.json({ok:true,share:{id,token,url: `${env.BETTER_AUTH_URL.replace(/\/$/,"")}/share/${token}`,expires_at:expiresAt}}, {status:201});
+      }
+      const revokeShareMatch = url.pathname.match(/^\/api\/vault\/shares\/([0-9a-f-]+)\/revoke$/i);
+      if (revokeShareMatch && request.method === "POST") {
+        const result = await env.DB.prepare("UPDATE file_shares SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND revoked_at IS NULL").bind(revokeShareMatch[1],ownerId).run();
+        if (result.meta.changes !== 1) return jsonError("Share link not found or already revoked.",404);
+        await recordAudit(env,ownerId,"share.revoked",revokeShareMatch[1]);
+        return Response.json({ok:true});
+      }
 
       if (url.pathname === "/api/vault/me" && request.method === "GET") {
         return Response.json({
