@@ -267,8 +267,8 @@ export default {
       if (url.pathname === "/api/vault/storage-status" && request.method === "GET") {
         try {
           const [fileRows, shareRows, auditRows, envelopeRows] = await Promise.all([
-            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || file_name || mime_type || category || r2_object_key || created_at AS BLOB))), 0) AS bytes FROM vault_files WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
-            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || token_hash || created_at AS BLOB))), 0) AS bytes FROM file_shares WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(COALESCE(id,'') || COALESCE(file_name,'') || COALESCE(display_name,'') || COALESCE(category,'') || COALESCE(r2_object_key,'') || COALESCE(mime_type,'') || COALESCE(encryption_version,'') || COALESCE(encryption_metadata,'') || COALESCE(created_at,'') AS BLOB))), 0) AS bytes FROM vault_files WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(COALESCE(id,'') || COALESCE(token_hash,'') || COALESCE(password_hash,'') || COALESCE(share_key_iv,'') || COALESCE(share_wrapped_file_key,'') || COALESCE(created_at,'') AS BLOB))), 0) AS bytes FROM file_shares WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
             env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || event_type || resource_type || resource_id || created_at AS BLOB))), 0) AS bytes FROM audit_events WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
             env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(owner_id || passphrase_envelope || recovery_envelope AS BLOB))), 0) AS bytes FROM vault_key_envelopes WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
           ]);
