@@ -335,18 +335,27 @@ export default {
         if (!allowView && !allowDownload) return jsonError("Allow viewing or downloading.",400);
         const maxAccessCount = body.maxAccessCount === null || body.maxAccessCount === undefined || body.maxAccessCount === "" ? null : Number(body.maxAccessCount);
         if (maxAccessCount !== null && (!Number.isInteger(maxAccessCount) || maxAccessCount < 1 || maxAccessCount > 10000)) return jsonError("Access limit must be between 1 and 10,000.",400);
-        if (!isBase64Url(body.shareKeyIv, 16, 16) || !isBase64Url(body.shareWrappedFileKey, 64, 64)) return jsonError("Recipient key envelope is invalid.",400);
-        const file = await env.DB.prepare("SELECT id, storage_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND storage_type = 'permanent' LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string;encryption_version:string|null;encryption_iv:string|null;encryption_metadata:string|null}>();
-        if (!file) return jsonError("Document not found.",404);
-        if (file.encryption_version !== "2" || !file.encryption_iv || !file.encryption_metadata) return jsonError("Only version 2 encrypted documents can be shared.",423);
-        let metadata: {version:number;algorithm:string};
-        try { metadata = JSON.parse(file.encryption_metadata); } catch { return jsonError("Document encryption metadata is invalid.",423); }
-        if (metadata.version !== 2 || metadata.algorithm !== "AES-256-GCM") return jsonError("Document encryption metadata is unsupported.",423);
+        const file = await env.DB.prepare("SELECT id, storage_type, encryption_version, encryption_iv, encryption_metadata, expires_at FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string;encryption_version:string|null;encryption_iv:string|null;encryption_metadata:string|null;expires_at:string|null}>();
+        if (!file) return jsonError("Document not found or expired.",404);
+        let shareKeyIv: string | null = null;
+        let shareWrappedFileKey: string | null = null;
+        if (file.storage_type === "permanent") {
+          if (!isBase64Url(body.shareKeyIv,16,16) || !isBase64Url(body.shareWrappedFileKey,64,64)) return jsonError("Recipient key envelope is invalid.",400);
+          if (file.encryption_version !== "2" || !file.encryption_iv || !file.encryption_metadata) return jsonError("Only version 2 encrypted documents can be shared.",423);
+          let metadata: {version:number;algorithm:string};
+          try { metadata = JSON.parse(file.encryption_metadata); } catch { return jsonError("Document encryption metadata is invalid.",423); }
+          if (metadata.version !== 2 || metadata.algorithm !== "AES-256-GCM") return jsonError("Document encryption metadata is unsupported.",423);
+          shareKeyIv = body.shareKeyIv;
+          shareWrappedFileKey = body.shareWrappedFileKey;
+        }
         const token = randomToken();
         const tokenHash = await sha256Hex(token);
-        const expiresAt = new Date(Date.now() + expiresHours * 3600000).toISOString();
+        const requestedExpiry = Date.now() + expiresHours * 3600000;
+        const fileExpiry = file.storage_type === "temporary" && file.expires_at ? Date.parse(file.expires_at) : Number.POSITIVE_INFINITY;
+        const expiresAt = new Date(Math.min(requestedExpiry,fileExpiry)).toISOString();
+        if (Date.parse(expiresAt) <= Date.now()) return jsonError("This temporary file has already expired.",410);
         const id = crypto.randomUUID();
-        await env.DB.prepare("INSERT INTO file_shares (id,file_id,owner_id,token_hash,share_key_iv,share_wrapped_file_key,allow_view,allow_download,max_access_count,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,file.id,ownerId,tokenHash,body.shareKeyIv,body.shareWrappedFileKey,allowView?1:0,allowDownload?1:0,maxAccessCount,expiresAt).run();
+        await env.DB.prepare("INSERT INTO file_shares (id,file_id,owner_id,token_hash,share_key_iv,share_wrapped_file_key,allow_view,allow_download,max_access_count,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,file.id,ownerId,tokenHash,shareKeyIv,shareWrappedFileKey,allowView?1:0,allowDownload?1:0,maxAccessCount,expiresAt).run();
         await recordAudit(env,ownerId,"share.created",file.id);
         return Response.json({ok:true,share:{id,token,url: `${env.BETTER_AUTH_URL.replace(/\/$/,"")}/share/${token}`,expires_at:expiresAt}}, {status:201});
       }
