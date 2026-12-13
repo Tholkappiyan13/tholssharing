@@ -440,6 +440,56 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
 type SessionUser = { id: string; name: string; email: string };
 type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
 
+
+function PublicSharePage({token}:{token:string}) {
+  const [info,setInfo]=useState<any>(null);
+  const [password,setPassword]=useState("");
+  const [message,setMessage]=useState("Loading shared file…");
+  const [busy,setBusy]=useState(false);
+  const [previewUrl,setPreviewUrl]=useState("");
+  const [previewText,setPreviewText]=useState("");
+  useEffect(()=>{
+    let live=true;
+    fetch("/api/share/"+token).then(async response=>{
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error || "This link is unavailable.");
+      if(live){setInfo(data);setMessage("");}
+    }).catch(error=>{if(live)setMessage(error instanceof Error?error.message:"Unable to open link.");});
+    return ()=>{live=false;};
+  },[token]);
+  async function access(action:"view"|"download") {
+    setBusy(true);setMessage("");
+    try {
+      const response=await fetch("/api/share/"+token+"/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password})});
+      if(!response.ok){const data=await response.json();throw new Error(data.error||"Access denied.");}
+      const blob=await response.blob();
+      if(action==="download"){
+        const objectUrl=URL.createObjectURL(blob);
+        const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=info.file.file_name;anchor.click();
+        window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+      } else if(info.file.mime_type==="text/plain") setPreviewText(await blob.text());
+      else setPreviewUrl(URL.createObjectURL(blob));
+    } catch(error){setMessage(error instanceof Error?error.message:"Unable to access file.");}
+    finally{setBusy(false);}
+  }
+  return <main className="auth-screen"><section className="auth-card">
+    <div className="auth-mark"><Link2 size={26}/></div><div className="auth-eyebrow">THOLSVault SECURE SHARE</div>
+    <h1>{info?.file.file_name || "Shared file"}</h1>
+    {info ? <>
+      <p>{(info.file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(info.expiresAt).toLocaleString()}</p>
+      {info.requiresPassword && <><label htmlFor="public-share-password">Link password</label><input id="public-share-password" type="password" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Enter password"/></>}
+      {message && <div className="auth-error">{message}</div>}
+      <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
+        {info.allowView && <button className="auth-submit" disabled={busy} onClick={()=>void access("view")}>{busy?"Please wait…":"View file"}</button>}
+        {info.allowDownload && <button className="auth-submit" disabled={busy} onClick={()=>void access("download")}>Download</button>}
+      </div>
+      {previewText && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{previewText}</pre>}
+      {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl} style={{width:"100%",height:500,border:0}}/>)}
+    </> : <div className="auth-error">{message}</div>}
+    <div className="auth-foot"><LockKeyhole size={14}/> Shared by a TholsVault owner</div>
+  </section></main>;
+}
+
 function App() {
   const [session, setSession] = useState<SessionResponse>(null);
   const [checking, setChecking] = useState(true);
@@ -500,6 +550,9 @@ function App() {
     setSession(null);
     setPassword("");
   }
+
+  const publicShare = window.location.pathname.match(/^\\/share\\/([a-f0-9]{64})\\/?$/i);
+  if (publicShare) return <PublicSharePage token={publicShare[1]} />;
 
   if (checking) {
     return <main className="auth-screen"><div className="auth-card"><div className="auth-mark"><ShieldCheck size={27} /></div><h1>TholsVault</h1><p>Checking your secure session…</p></div></main>;
