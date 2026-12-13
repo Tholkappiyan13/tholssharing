@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type React from "react";
-import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey, encryptFileWithPerFileKey, decryptFileBytes, decryptFileWithPerFileKey } from "./lib/vault-crypto";
-import type { VaultKeyEnvelope, RecoveryKeyEnvelope, PerFileKeyMetadata } from "./lib/vault-crypto";
+import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey, encryptFileWithPerFileKey, decryptFileBytes, decryptFileWithPerFileKey, createShareSecret, createShareKeyEnvelope, decryptSharedFile } from "./lib/vault-crypto";
+import type { VaultKeyEnvelope, RecoveryKeyEnvelope, PerFileKeyMetadata, ShareKeyEnvelope } from "./lib/vault-crypto";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
   FolderClosed, HardDrive, LockKeyhole, Plus, Search, ShieldCheck,
@@ -174,7 +174,37 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
   async function makeShare(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setShareError("Secure sharing is paused until recipient-side encryption is implemented.");
+    if (!shareTarget) return;
+    if (!vaultKey) { setShareError("Unlock your vault before creating a share link."); return; }
+    setShareError("");
+    try {
+      // Read the wrapped DEK from the authenticated endpoint; the file bytes are ignored.
+      const fileResponse = await fetch("/api/vault/files/" + shareTarget.id + "/preview", {credentials:"same-origin"});
+      if (!fileResponse.ok) {
+        const problem = await fileResponse.json() as {error?:string};
+        throw new Error(problem.error || "Unable to read this document's encryption metadata.");
+      }
+      const encryptionVersion = fileResponse.headers.get("x-vault-encryption-version");
+      const metadataHeader = fileResponse.headers.get("x-vault-encryption-metadata");
+      if (encryptionVersion !== "2" || !metadataHeader) throw new Error("Only newly encrypted version 2 documents can be shared.");
+      const metadata = JSON.parse(metadataHeader) as PerFileKeyMetadata;
+      const shareSecret = createShareSecret();
+      const envelope = await createShareKeyEnvelope(metadata, vaultKey, shareTarget.id, shareSecret);
+      const response = await fetch("/api/vault/shares", {
+        method:"POST", credentials:"same-origin", headers:{"content-type":"application/json"},
+        body:JSON.stringify({
+          fileId:shareTarget.id, expiresHours:Number(shareExpiry), allowView:shareView,
+          allowDownload:shareDownload, maxAccessCount:shareLimit ? Number(shareLimit) : null,
+          shareKeyIv:envelope.iv, shareWrappedFileKey:envelope.wrappedFileKey,
+        }),
+      });
+      const data = await response.json() as {share?:{url:string;expires_at:string};error?:string};
+      if (!response.ok || !data.share?.url) throw new Error(data.error || "Unable to create share link.");
+      setShareUrl(data.share.url + "#key=" + encodeURIComponent(shareSecret));
+      await loadShares();
+    } catch(error) {
+      setShareError(error instanceof Error ? error.message : "Unable to create secure share link.");
+    }
   }
     async function revokeShare(id:string) {
     if (!window.confirm("Revoke this link immediately?")) return;
@@ -626,16 +656,22 @@ type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
 
 function PublicSharePage({token}:{token:string}) {
   const [info,setInfo]=useState<any>(null);
+  const [shareSecret,setShareSecret]=useState("");
   const [message,setMessage]=useState("Loading shared file…");
   const [busy,setBusy]=useState(false);
   const [previewUrl,setPreviewUrl]=useState("");
   const [previewText,setPreviewText]=useState("");
   useEffect(()=>{
     let live=true;
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const secret = fragment.get("key") || "";
+    setShareSecret(secret);
+    // Remove the secret from the visible address bar after capturing it in memory.
+    if (secret) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     fetch("/api/share/"+token).then(async response=>{
       const data=await response.json();
       if(!response.ok) throw new Error(data.error || "This link is unavailable.");
-      if(live){setInfo(data);setMessage("");}
+      if(live){setInfo(data);setMessage(secret ? "" : "This link is missing its decryption key. Ask the sender to resend the complete link.");}
     }).catch(error=>{if(live)setMessage(error instanceof Error?error.message:"Unable to open link.");});
     return ()=>{live=false;};
   },[token]);
@@ -644,7 +680,14 @@ function PublicSharePage({token}:{token:string}) {
     try {
       const response=await fetch("/api/share/"+token+"/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})});
       if(!response.ok){const data=await response.json();throw new Error(data.error||"Access denied.");}
-      const blob=await response.blob();
+      const returnedFileId=response.headers.get("x-share-file-id");
+      const fileIv=response.headers.get("x-share-file-iv");
+      const keyIv=response.headers.get("x-share-key-iv");
+      const wrappedFileKey=response.headers.get("x-share-wrapped-file-key");
+      if(returnedFileId!==info.file.id || !fileIv || !keyIv || !wrappedFileKey || !shareSecret) throw new Error("Shared-file decryption information is incomplete.");
+      const ciphertext=await response.arrayBuffer();
+      const plaintext=await decryptSharedFile(ciphertext,fileIv,info.file.id,{version:1,algorithm:"AES-256-GCM",iv:keyIv,wrappedFileKey},shareSecret);
+      const blob=new Blob([plaintext],{type:info.file.mime_type});
       if(action==="download"){
         const objectUrl=URL.createObjectURL(blob);
         const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=info.file.file_name;anchor.click();
