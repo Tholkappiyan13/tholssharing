@@ -338,3 +338,32 @@ h1 span{color:#6686d4}
   .file-meta small{font-size:9px}
   .vault-gate-card{padding:25px 20px}
 }
+
+
+/* Live storage health and working account menu */
+.storage-card{padding:13px 13px 12px;margin-bottom:14px}
+.storage-card-heading{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+.storage-card-heading .storage-icon{margin:0;flex:0 0 30px}
+.storage-card-heading>strong{font-size:12px;color:#edf3ff}
+.storage-refresh{margin-left:auto;width:25px;height:25px;border:1px solid #3a4b65;border-radius:7px;background:#263850;color:#c7d7f3;font-size:16px;line-height:1}
+.storage-refresh:disabled{opacity:.5}
+.connection-line{display:flex;align-items:center;gap:7px;min-height:24px;color:#aab8cd;font-size:10px}
+.connection-line>span:nth-child(2){flex:1}
+.connection-line strong{font-size:9px;font-weight:600;color:#dce8f8}
+.connection-dot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#ef7777}
+.connection-dot.online{background:#35d39a;box-shadow:0 0 0 3px #35d39a22}
+.connection-dot.offline{background:#f0747d;box-shadow:0 0 0 3px #f0747d22}
+.storage-usage{display:flex;justify-content:space-between;gap:8px;margin-top:7px;color:#8294ae;font-size:9px}
+.storage-usage strong{color:#e0e9f7;font-size:9px;font-weight:600}
+.storage-card>small{display:block;margin-top:8px;color:#a5b3c8;font-size:9px;line-height:1.4}
+.storage-card>small.storage-footnote{margin-top:4px;color:#788ba7;font-size:8px}
+.profile-menu-wrap{position:relative}
+.profile-menu-button{margin-left:auto;width:31px;height:31px;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:#9eabc0;cursor:pointer}
+.profile-menu-button:hover,.profile-menu-button[aria-expanded="true"]{background:#ffffff14;color:#fff}
+.profile-menu{position:absolute;right:0;bottom:44px;z-index:25;width:185px;padding:6px;border:1px solid #34445e;border-radius:11px;background:#1b2940;box-shadow:0 14px 35px #080f1d66}
+.profile-menu button{width:100%;display:flex;align-items:center;gap:9px;padding:10px;border:0;border-radius:7px;background:transparent;color:#dbe5f4;text-align:left;font-size:11px;cursor:pointer}
+.profile-menu button:hover{background:#ffffff12}
+@media(max-width:760px){
+  .storage-card{display:none}
+  .profile-menu{bottom:48px}
+}
