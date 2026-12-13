@@ -62,7 +62,23 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
   const [securityMessage, setSecurityMessage] = useState("");
+  const [storageStatus, setStorageStatus] = useState<{connected:{d1:boolean;r2:boolean};d1:{estimatedBytes:number;files:number;shares:number;auditEvents:number};r2:{bytes:number;objects:number};measuredAt:string} | null>(null);
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageError, setStorageError] = useState("");
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
+
+  async function loadStorageStatus() {
+    setStorageLoading(true); setStorageError("");
+    try {
+      const response = await fetch("/api/vault/storage-status", {credentials:"same-origin",cache:"no-store"});
+      const data = await response.json() as {connected:{d1:boolean;r2:boolean};d1:{estimatedBytes:number;files:number;shares:number;auditEvents:number};r2:{bytes:number;objects:number};measuredAt:string;error?:string};
+      if (!response.ok) throw new Error(data.error || "Storage status unavailable.");
+      setStorageStatus(data);
+    } catch(error) { setStorageStatus(null); setStorageError(error instanceof Error ? error.message : "Storage status unavailable."); }
+    finally { setStorageLoading(false); }
+  }
+  function formatStorage(bytes:number) { if(bytes<1024)return bytes+" B"; if(bytes<1048576)return (bytes/1024).toFixed(1)+" KB"; if(bytes<1073741824)return (bytes/1048576).toFixed(2)+" MB"; return (bytes/1073741824).toFixed(2)+" GB"; }
 
   async function loadOverview() {
     setOverviewLoading(true);
@@ -229,7 +245,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
 
   useEffect(() => {
     void loadVaultKeyStatus();
-  }, []);
+
+    void loadStorageStatus();  }, []);
 
   useEffect(() => {
     if (active === "overview") void loadOverview();
@@ -445,15 +462,28 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="profile-row">
-            <div className="avatar">T</div>
-            <div><strong>My vault</strong><small>Personal account</small></div>
-            <MoreHorizontal size={18} className="muted-icon" />
+          <section className="storage-card" aria-label="Storage status">
+            <div className="storage-card-heading"><div className="storage-icon"><HardDrive size={17}/></div><strong>Storage</strong><button type="button" className="storage-refresh" onClick={()=>void loadStorageStatus()} aria-label="Refresh storage status" disabled={storageLoading}>↻</button></div>
+            <div className="connection-line"><span className={storageStatus?.connected.d1 ? "connection-dot online" : "connection-dot offline"}/><span>D1 database</span><strong>{storageStatus?.connected.d1 ? "Connected" : storageLoading ? "Checking" : "Offline"}</strong></div>
+            <div className="connection-line"><span className={storageStatus?.connected.r2 ? "connection-dot online" : "connection-dot offline"}/><span>R2 storage</span><strong>{storageStatus?.connected.r2 ? "Connected" : storageLoading ? "Checking" : "Offline"}</strong></div>
+            <div className="storage-usage"><span>R2 used</span><strong>{storageStatus ? formatStorage(storageStatus.r2.bytes) : "—"}</strong></div>
+            <div className="storage-usage"><span>D1 metadata*</span><strong>{storageStatus ? formatStorage(storageStatus.d1.estimatedBytes) : "—"}</strong></div>
+            <small>{storageStatus ? storageStatus.r2.objects + " stored objects" : storageError || "Checking storage…"}</small>
+            <small className="storage-footnote">*Estimated app metadata size, not Cloudflare's billed D1 size.</small>
+          </section>
+          <div className="profile-row profile-menu-wrap">
+            <div className="avatar">T</div><div><strong>My vault</strong><small>Personal account</small></div>
+            <button type="button" className="profile-menu-button" aria-label="Account menu" aria-expanded={profileMenuOpen} onClick={event=>{event.stopPropagation();setProfileMenuOpen(value=>!value);}}><MoreHorizontal size={19}/></button>
+            {profileMenuOpen && <div className="profile-menu">
+              <button type="button" onClick={event=>{event.stopPropagation();setProfileMenuOpen(false);setActive("security");}}><LockKeyhole size={14}/> Security</button>
+              <button type="button" onClick={event=>{event.stopPropagation();setProfileMenuOpen(false);void loadStorageStatus();}}><HardDrive size={14}/> Refresh storage</button>
+              <button type="button" onClick={event=>{event.stopPropagation();setProfileMenuOpen(false);onSignOut();}}><ArrowUpRight size={14}/> Sign out</button>
+            </div>}
           </div>
         </div>
       </aside>
 
-      <main className="main-area">
+      <main className="main-area" onClick={()=>{if(profileMenuOpen)setProfileMenuOpen(false);}}>
         <header className="topbar">
           <div className="breadcrumb">Workspace <span>/</span> {current?.label}</div>
           <div className="top-actions">
