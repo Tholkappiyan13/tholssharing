@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type React from "react";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
   FolderClosed, HardDrive, LockKeyhole, Plus, Search, ShieldCheck,
@@ -21,7 +22,7 @@ const recentFiles = [
   { name: "Degree certificate", detail: "Education · PDF document", date: "Not uploaded", icon: FileText, tone: "amber" },
 ];
 
-function App() {
+function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [active, setActive] = useState<Section>("overview");
   const [query, setQuery] = useState("");
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
@@ -64,7 +65,7 @@ function App() {
           <div className="top-actions">
             <div className="secure-indicator"><span /> Private workspace</div>
             <button className="icon-button" aria-label="Security"><LockKeyhole size={17} /></button>
-            <div className="avatar small-avatar">T</div>
+            <button className="signout-button" onClick={onSignOut}>Sign out</button><div className="avatar small-avatar">T</div>
           </div>
         </header>
 
@@ -137,6 +138,101 @@ function App() {
       </main>
     </div>
   );
+}
+
+export default App;
+
+
+type SessionUser = { id: string; name: string; email: string };
+type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
+
+function App() {
+  const [session, setSession] = useState<SessionResponse>(null);
+  const [checking, setChecking] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function refreshSession() {
+    setChecking(true);
+    try {
+      const response = await fetch("/api/auth/get-session", {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("Authentication service is not ready.");
+      const data = (await response.json()) as SessionResponse;
+      setSession(data?.user && data?.session ? data : null);
+    } catch {
+      setSession(null);
+      setError("Unable to connect to the sign-in service. Please try again later.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  useState(() => {
+    void refreshSession();
+    return undefined;
+  });
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const result = await response.json() as { message?: string; error?: { message?: string }; user?: SessionUser };
+      if (!response.ok) throw new Error(result.message || result.error?.message || "Sign-in failed. Check your email and password.");
+      await refreshSession();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    await fetch("/api/auth/sign-out", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+    });
+    setSession(null);
+    setPassword("");
+  }
+
+  if (checking) {
+    return <main className="auth-screen"><div className="auth-card"><div className="auth-mark"><ShieldCheck size={27} /></div><h1>TholsVault</h1><p>Checking your secure session…</p></div></main>;
+  }
+
+  if (!session?.user) {
+    return (
+      <main className="auth-screen">
+        <form className="auth-card" onSubmit={signIn}>
+          <div className="auth-mark"><ShieldCheck size={27} /></div>
+          <div className="auth-eyebrow">PRIVATE DIGITAL LOCKER</div>
+          <h1>Welcome back</h1>
+          <p>Sign in to access your personal vault.</p>
+          <label htmlFor="vault-email">Email address</label>
+          <input id="vault-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" />
+          <label htmlFor="vault-password">Password</label>
+          <input id="vault-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" />
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in securely"}</button>
+          <div className="auth-foot"><LockKeyhole size={14} /> Owner access only · No public registration</div>
+        </form>
+      </main>
+    );
+  }
+
+  return <VaultDashboard onSignOut={() => void signOut()} />;
 }
 
 export default App;
