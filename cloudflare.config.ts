@@ -1,4 +1,4 @@
-import { defineConfig } from "cf/config";
+import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./worker/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -7,6 +7,12 @@ export default defineConfig({
     entrypoint,
     compatibilityDate: "2026-12-13",
     workersDev: true,
+    env: {
+      DB: bindings.d1({
+        id: "4b1f369f-fa63-4597-929d-cf0e6cda2a55",
+        name: "tholsvault-db",
+      }),
+    },
     assets: {
       notFoundHandling: "single-page-application",
       runWorkerFirst: ["/api/*"],
