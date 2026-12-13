@@ -375,7 +375,32 @@ export default {
       }
 
       if (url.pathname === "/api/vault/temporary" && request.method === "POST") {
-        return jsonError("Temporary uploads are paused until browser-side encryption is fully connected.", 423);
+        let form: FormData;
+        try { form = await request.formData(); } catch { return jsonError("Invalid temporary upload form.", 400); }
+        const file = form.get("file");
+        const expiryHours = Number(form.get("expiryHours"));
+        if (!(file instanceof File)) return jsonError("Choose a file to upload.", 400);
+        if (![1, 24, 72, 168, 720].includes(expiryHours)) return jsonError("Choose a valid expiry period.", 400);
+        if (!ALLOWED_TYPES.has(file.type)) return jsonError("Unsupported file type.", 415);
+        if (file.size < 1 || file.size > MAX_FILE_SIZE) return jsonError("File size must be between 1 byte and 10 MB.", 413);
+        const fileId = crypto.randomUUID();
+        const safeName = safeFileName(file.name);
+        const objectKey = ownerId + "/temporary/" + fileId;
+        const expiresAt = new Date(Date.now() + expiryHours * 3600000).toISOString();
+        try {
+          await env.FILES.put(objectKey, await file.arrayBuffer(), {
+            httpMetadata: { contentType: file.type },
+            customMetadata: { fileId, storageType: "temporary" },
+          });
+          await env.DB.prepare(
+            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, status, r2_object_key, mime_type, size_bytes, expires_at) VALUES (?, ?, ?, ?, 'Temporary', 'temporary', 'active', ?, ?, ?, ?)"
+          ).bind(fileId, ownerId, safeName, safeName, objectKey, file.type, file.size, expiresAt).run();
+          await recordAudit(env, ownerId, "temporary_file.uploaded", fileId);
+          return Response.json({ ok: true, file: { id: fileId, file_name: safeName, mime_type: file.type, size_bytes: file.size, expires_at: expiresAt } }, { status: 201 });
+        } catch {
+          await env.FILES.delete(objectKey).catch(() => undefined);
+          return jsonError("Temporary upload could not be saved. Please retry.", 500);
+        }
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "GET") {
@@ -477,9 +502,19 @@ export default {
       const previewMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/preview$/i);
       if (previewMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
+          "SELECT id, file_name, r2_object_key, mime_type, storage_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; storage_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
         if (!row) return jsonError("File not found", 404);
+        if (row.storage_type === "temporary") {
+          const object = await env.FILES.get(row.r2_object_key);
+          if (!object) return jsonError("Stored file is unavailable", 404);
+          return new Response(await object.arrayBuffer(), { headers: {
+            "content-type": row.mime_type, "content-disposition": "inline",
+            "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "x-vault-storage-mode": "temporary-plaintext",
+          }});
+        }
         if (!["1", "2"].includes(row.encryption_version ?? "") || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
         if (row.encryption_version === "2" && !row.encryption_metadata) return jsonError("Per-document encryption metadata is missing.", 423);
         if (!new Set(["application/pdf", "image/jpeg", "image/png", "text/plain"]).has(row.mime_type)) {
@@ -504,9 +539,18 @@ export default {
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
+          "SELECT id, file_name, r2_object_key, mime_type, storage_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; storage_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
         if (!row) return jsonError("File not found", 404);
+        if (row.storage_type === "temporary") {
+          const object = await env.FILES.get(row.r2_object_key);
+          if (!object) return jsonError("Stored file is unavailable", 404);
+          return new Response(await object.arrayBuffer(), { headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": `attachment; filename="${encodeURIComponent(row.file_name)}"`,
+            "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+          }});
+        }
         if (!["1", "2"].includes(row.encryption_version ?? "") || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
         if (row.encryption_version === "2" && !row.encryption_metadata) return jsonError("Per-document encryption metadata is missing.", 423);
         const object = await env.FILES.get(row.r2_object_key);
