@@ -156,3 +156,19 @@ h1 span{color:#6686d4}
 .auth-foot { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 12px; color: #8790a4; font-size: 11px; }
 .signout-button { border: 1px solid #e2e6ef; border-radius: 8px; padding: 8px 12px; color: #58627a; background: #fff; font-size: 12px; cursor: pointer; }
 @media (max-width: 520px) { .auth-card { padding: 28px 22px; } }
+
+
+/* Polished document upload experience */
+.vault-upload-form{padding:24px 0 20px}
+.vault-dropzone{min-height:220px;border:1.5px dashed #cbd6e8;border-radius:16px;background:linear-gradient(145deg,#fbfcff,#f5f8ff);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:28px 18px;text-align:center;cursor:pointer;transition:border-color .18s,background .18s,box-shadow .18s}
+.vault-dropzone:hover,.vault-dropzone:focus-within{border-color:#6f8fda;background:#f3f6ff;box-shadow:0 0 0 4px #6f8fda12}
+.vault-dropzone.has-file{border-style:solid;border-color:#83b9a0;background:linear-gradient(145deg,#f8fffb,#f1faf5)}
+.dropzone-icon{width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:#e9efff;color:#5e7fd0;margin-bottom:3px}
+.vault-dropzone strong{max-width:100%;overflow-wrap:anywhere;font-size:14px;color:#273750}
+.vault-dropzone>span:not(.dropzone-icon):not(.dropzone-browse){font-size:11px;color:#8793a6}
+.dropzone-browse{margin-top:5px;padding:9px 17px;border:1px solid #d8e1f2;border-radius:9px;background:white;color:#5877c2;font-size:11px;font-weight:700;box-shadow:0 3px 9px #263d650a}
+.vault-dropzone small{margin-top:7px;color:#a0aaba;font-size:10px}
+.vault-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.vault-upload-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;padding-top:15px}
+.primary-button:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+@media(max-width:520px){.vault-dropzone{min-height:190px;padding:22px 12px}.vault-upload-actions{justify-content:space-between}}
