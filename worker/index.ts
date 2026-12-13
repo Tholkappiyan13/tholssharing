@@ -1,5 +1,11 @@
+interface D1Binding {
+  prepare(query: string): {
+    first<T = unknown>(): Promise<T | null>;
+  };
+}
+
 interface Env {
-  DB: D1Database;
+  DB: D1Binding;
 }
 
 export default {
