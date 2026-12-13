@@ -257,6 +257,22 @@ export default {
         }
       }
 
+      if (url.pathname === "/api/vault/key-envelope" && request.method === "GET") {
+        try {
+          const row = await env.DB.prepare(
+            "SELECT passphrase_envelope, recovery_envelope, envelope_version FROM vault_key_envelopes WHERE owner_id = ? LIMIT 1",
+          ).bind(ownerId).first<{ passphrase_envelope: string; recovery_envelope: string; envelope_version: number }>();
+          if (!row) return jsonError("Vault security has not been initialized.", 404);
+          return Response.json({
+            version: row.envelope_version,
+            passphraseEnvelope: JSON.parse(row.passphrase_envelope),
+            recoveryEnvelope: JSON.parse(row.recovery_envelope),
+          });
+        } catch {
+          return jsonError("Unable to load encrypted vault key envelopes.", 503);
+        }
+      }
+
       if (url.pathname === "/api/vault/key-setup" && request.method === "POST") {
         const contentLength = Number(request.headers.get("content-length") ?? "0");
         if (contentLength > 8_192) return jsonError("Request too large", 413);
