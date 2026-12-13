@@ -367,3 +367,7 @@ h1 span{color:#6686d4}
   .storage-card{display:none}
   .profile-menu{bottom:48px}
 }
+
+.secure-indicator span.online{background:#31b67a;box-shadow:0 0 0 3px #31b67a20}
+.secure-indicator span.offline{background:#ef7777;box-shadow:0 0 0 3px #ef777722}
+@media(max-width:420px){.secure-indicator{display:flex;font-size:0;gap:0}.secure-indicator span{width:8px;height:8px}}
