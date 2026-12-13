@@ -98,7 +98,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   async function uploadTemporaryFile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!temporarySelection) return;
-    if (!vaultKey) { setFileMessage("Unlock vault security before uploading."); setActive("security"); return; }
     setTemporaryUploading(true); setFileMessage("");
     try {
       const form = new FormData();
@@ -315,6 +314,12 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       if (!response.ok) {
         const data = await response.json() as {error?:string};
         throw new Error(data.error || "Preview could not be opened.");
+      }
+      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
+        const plainBlob = await response.blob();
+        if (file.mime_type === "text/plain") setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await plainBlob.text()});
+        else setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(plainBlob)});
+        return;
       }
       const returnedFileId = response.headers.get("x-vault-file-id");
       const iv = response.headers.get("x-vault-iv");
@@ -635,7 +640,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
                   <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
                   <div className="preview-content">
-                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url}/>}
+                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url + "#toolbar=0&navpanes=0&scrollbar=0"}/>}
                     {(preview.mimeType === "image/jpeg" || preview.mimeType === "image/png") && preview.url && <img src={preview.url} alt={preview.fileName}/>}
                     {preview.mimeType === "text/plain" && <pre>{preview.text}</pre>}
                   </div>
@@ -708,7 +713,7 @@ function PublicSharePage({token}:{token:string}) {
         {info.allowDownload && <button className="auth-submit" disabled={busy || !shareSecret} onClick={()=>void access("download")}>Download</button>}
       </div>
       {previewText && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{previewText}</pre>}
-      {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl} style={{width:"100%",height:500,border:0}}/>)}
+      {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl + "#toolbar=0&navpanes=0&scrollbar=0"} style={{width:"100%",height:500,border:0}}/>)}
     </> : <div className="auth-error">{message}</div>}
     <div className="auth-foot"><LockKeyhole size={14}/> Shared by a TholsVault owner</div>
   </section></main>;
