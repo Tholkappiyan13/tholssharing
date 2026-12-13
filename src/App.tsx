@@ -89,7 +89,10 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     finally { setTemporaryUploading(false); }
   }
 
-  useEffect(() => {\n    if (active === "documents" && !filesLoaded) void loadFiles();\n    if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();\n  }, [active, filesLoaded, temporaryLoaded]);
+  useEffect(() => {
+    if (active === "documents" && !filesLoaded) void loadFiles();
+    if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();
+  }, [active, filesLoaded, temporaryLoaded]);
 
   async function uploadSelectedFile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -378,8 +381,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <button className="primary-button" type="submit" disabled={!temporarySelection || temporaryUploading}><Clock3 size={16}/>{temporaryUploading ? "Uploading…" : "Upload temporary file"}</button>
               </form>
               {fileMessage && <p role="status" className="temporary-message">{fileMessage}</p>}
-              <div className="document-summary"><span><strong>{temporaryFiles.length}</strong> active temporary files</span><span>Expiry enforced by server</span></div>
-              {temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" title="Preview temporary file" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button><button className="danger-icon-button" title="Delete temporary file" onClick={() => void deleteTemporaryFile(file)}><Trash2 size={14}/></button></div></div>)}</div>}
+              <div className="document-summary"><span><strong>{temporaryFiles.length}</strong> active temporary files</span><span>{temporaryLoading ? "Loading…" : "Expiry enforced by server"}</span></div>
+              {temporaryLoading ? <div className="documents-empty"><Clock3 size={29}/><strong>Loading temporary files…</strong></div> : temporaryFiles.length === 0 ? <div className="documents-empty"><Clock3 size={29}/><strong>No temporary files</strong><span>Upload a file here with an expiry period.</span></div> : <div className="file-list">{temporaryFiles.map((file) => <div className="file-row managed-file-row" key={file.id}><span className="file-icon blue"><FileText size={18}/></span><div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(file.expires_at).toLocaleString()}</small></div><div className="file-actions"><button className="text-button" title="Preview temporary file" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15}/><span>Download</span></button><button className="danger-icon-button" title="Delete temporary file" onClick={() => void deleteTemporaryFile(file)}><Trash2 size={14}/></button></div></div>)}</div>}
               <div className="placeholder-note" style={{marginTop:"18px"}}><ShieldCheck size={17}/> Scheduled physical deletion requires the Cloudflare Cron Trigger to be enabled.</div>
             </section>
           ) : (
