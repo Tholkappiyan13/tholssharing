@@ -140,8 +140,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
-export default App;
-
 
 type SessionUser = { id: string; name: string; email: string };
 type SessionResponse = { user?: SessionUser; session?: { id: string } } | null;
