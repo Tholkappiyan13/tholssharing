@@ -24,7 +24,7 @@ const recentFiles = [
 function App() {
   const [active, setActive] = useState<Section>("overview");
   const [query, setQuery] = useState("");
-  const current = navItems.find((item) => item.id === active);
+  const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
   return (
     <div className="app-shell">
