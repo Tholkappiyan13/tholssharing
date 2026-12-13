@@ -186,3 +186,62 @@ function validatePassphraseEnvelope(envelope: VaultKeyEnvelope): void {
     envelope.iterations !== PBKDF2_ITERATIONS
   ) throw new Error("Unsupported vault key envelope.");
 }
+
+
+export type PerFileKeyMetadata = {
+  version: 2;
+  algorithm: "AES-256-GCM";
+  keyIv: string;
+  wrappedKey: string;
+};
+
+/** Encrypts a file with a fresh random data key, then wraps that key with the vault key. */
+export async function encryptFileWithPerFileKey(
+  fileBytes: ArrayBuffer,
+  vaultKey: CryptoKey,
+  fileId: string,
+): Promise<{ ciphertext: ArrayBuffer; iv: string; metadata: PerFileKeyMetadata }> {
+  if (!fileId || fileId.length > 128) throw new Error("A valid file ID is required.");
+  const rawDataKey = randomBytes(KEY_BYTES);
+  try {
+    const dataKey = await importAesKey(rawDataKey, ["encrypt", "decrypt"]);
+    const fileIv = randomBytes(12);
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: bufferSource(fileIv), additionalData: bufferSource(encoder.encode("tholsvault:file:v2:" + fileId)), tagLength: 128 },
+      dataKey,
+      fileBytes,
+    );
+    const wrapped = await wrapRawVaultKey(rawDataKey, vaultKey, "tholsvault:file-key:v2:" + fileId);
+    return {
+      ciphertext,
+      iv: toBase64Url(fileIv),
+      metadata: { version: 2, algorithm: "AES-256-GCM", keyIv: wrapped.iv, wrappedKey: wrapped.ciphertext },
+    };
+  } finally {
+    rawDataKey.fill(0);
+  }
+}
+
+/** Unwraps only this file's data key and decrypts its content in the browser. */
+export async function decryptFileWithPerFileKey(
+  ciphertext: ArrayBuffer,
+  iv: string,
+  metadata: PerFileKeyMetadata,
+  vaultKey: CryptoKey,
+  fileId: string,
+): Promise<ArrayBuffer> {
+  if (!fileId || fileId.length > 128 || metadata.version !== 2 || metadata.algorithm !== "AES-256-GCM") {
+    throw new Error("Unsupported encrypted file metadata.");
+  }
+  const rawDataKey = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: bufferSource(fromBase64Url(metadata.keyIv)), additionalData: bufferSource(encoder.encode("tholsvault:file-key:v2:" + fileId)), tagLength: 128 },
+    vaultKey,
+    bufferSource(fromBase64Url(metadata.wrappedKey)),
+  );
+  const dataKey = await importAesKey(new Uint8Array(rawDataKey), ["decrypt"]);
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: bufferSource(fromBase64Url(iv)), additionalData: bufferSource(encoder.encode("tholsvault:file:v2:" + fileId)), tagLength: 128 },
+    dataKey,
+    ciphertext,
+  );
+}
