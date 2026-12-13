@@ -66,6 +66,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [storageStatus, setStorageStatus] = useState<{connected:{d1:boolean;r2:boolean};d1:{estimatedBytes:number;files:number;shares:number;auditEvents:number};r2:{bytes:number;objects:number};measuredAt:string} | null>(null);
   const [storageLoading, setStorageLoading] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [storageDetailsOpen, setStorageDetailsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
@@ -501,12 +502,26 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         <header className="topbar">
           <div className="breadcrumb">Workspace <span>/</span> {current?.label}</div>
           <div className="top-actions">
-            <div className="secure-indicator"><span className={storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "online" : "offline"} /> {storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "Storage connected" : storageLoading ? "Checking storage" : "Storage issue"}</div>
+            <button type="button" className="secure-indicator storage-indicator-button" aria-label="Show database and storage details" aria-expanded={storageDetailsOpen} onClick={(event)=>{event.stopPropagation();setStorageDetailsOpen(value=>!value);}}><span className={storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "online" : "offline"} /> {storageStatus?.connected.d1 && storageStatus?.connected.r2 ? "Storage connected" : storageLoading ? "Checking storage" : "Storage issue"}</button>
             <button className="icon-button" aria-label="Security" onClick={() => setActive("security")}><LockKeyhole size={17} /></button>
             <button className="signout-button" onClick={onSignOut}>Sign out</button><div className="avatar small-avatar">T</div>
           </div>
         </header>
 
+        {storageDetailsOpen && <div className="storage-details-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setStorageDetailsOpen(false);}}>
+          <section className="storage-details-dialog" role="dialog" aria-modal="true" aria-labelledby="storage-details-title">
+            <div className="storage-details-title-row"><div><div className="eyebrow">LIVE CONNECTION STATUS</div><h2 id="storage-details-title">Database & storage</h2></div><button type="button" className="storage-details-close" aria-label="Close storage details" onClick={()=>setStorageDetailsOpen(false)}>×</button></div>
+            {storageLoading && !storageStatus ? <p>Checking Cloudflare resources…</p> : storageError && !storageStatus ? <p className="storage-details-error">{storageError}</p> : <>
+              <div className="storage-detail-item"><div><span className={storageStatus?.connected.d1?"connection-dot online":"connection-dot offline"}/><strong>D1 database</strong></div><b>{storageStatus?.connected.d1?"Connected":"Offline"}</b></div>
+              <div className="storage-detail-metrics"><div><small>Estimated metadata</small><strong>{storageStatus?formatStorage(storageStatus.d1.estimatedBytes):"—"}</strong></div><div><small>Documents</small><strong>{storageStatus?.d1.files ?? "—"}</strong></div><div><small>Share links</small><strong>{storageStatus?.d1.shares ?? "—"}</strong></div><div><small>Audit events</small><strong>{storageStatus?.d1.auditEvents ?? "—"}</strong></div></div>
+              <div className="storage-detail-item"><div><span className={storageStatus?.connected.r2?"connection-dot online":"connection-dot offline"}/><strong>R2 object storage</strong></div><b>{storageStatus?.connected.r2?"Connected":"Offline"}</b></div>
+              <div className="storage-detail-metrics"><div><small>Space used</small><strong>{storageStatus?formatStorage(storageStatus.r2.bytes):"—"}</strong></div><div><small>Stored objects</small><strong>{storageStatus?.r2.objects ?? "—"}</strong></div></div>
+              <p className="storage-details-note">D1 metadata size is an application estimate, not Cloudflare's billed database size. R2 usage reflects stored object bytes.</p>
+              {storageStatus?.measuredAt && <p className="storage-details-updated">Last checked: {new Date(storageStatus.measuredAt).toLocaleString()}</p>}
+            </>}
+            <div className="storage-details-actions"><button type="button" className="subtle-button" onClick={()=>void loadStorageStatus()} disabled={storageLoading}>↻ {storageLoading?"Refreshing…":"Refresh details"}</button><button type="button" className="primary-button" onClick={()=>setStorageDetailsOpen(false)}>Done</button></div>
+          </section>
+        </div>}
         <div className="page-content">
           {active === "overview" ? (
             <>
