@@ -174,17 +174,10 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     setShares(data.shares || []);
   }
   async function makeShare(event:React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (!shareTarget) return;
+    event.preventDefault();
     setShareError("Secure sharing is paused until recipient-side encryption is implemented.");
-    return;
-    try {
-      const response = await fetch("/api/vault/shares", {method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({fileId:shareTarget.id,expiresHours:Number(shareExpiry),allowView:shareView,allowDownload:shareDownload,password:sharePassword || undefined,maxAccessCount:shareLimit || null})});
-      const data = await response.json() as {error?:string;share?:{url:string}};
-      if (!response.ok || !data.share) throw new Error(data.error || "Unable to create link.");
-      setShareUrl(data.share.url); setSharePassword(""); await loadShares();
-    } catch(error) { setShareError(error instanceof Error ? error.message : "Unable to create link."); }
   }
-  async function revokeShare(id:string) {
+    async function revokeShare(id:string) {
     if (!window.confirm("Revoke this link immediately?")) return;
     try {
       const response = await fetch("/api/vault/shares/"+id+"/revoke",{method:"POST",credentials:"same-origin"});
