@@ -22,7 +22,7 @@ function jsonError(message: string, status: number): Response {
 }
 
 function safeFileName(value: string): string {
-  const cleaned = value.normalize("NFKC").replace(/[\\/\\\\\u0000-\\u001f\\u007f]/g, "_").trim();
+  const cleaned = value.normalize("NFKC").replace(/[\\/\\\\]/g, "_").replace(/[\\x00-\\x1F\\x7F]/g, "_").trim();
   return (cleaned || "upload").slice(0, 180);
 }
 
