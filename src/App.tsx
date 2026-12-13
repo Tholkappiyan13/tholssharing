@@ -25,7 +25,75 @@ const recentFiles = [
 function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [active, setActive] = useState<Section>("overview");
   const [query, setQuery] = useState("");
+  const [files, setFiles] = useState<Array<{id:string;file_name:string;mime_type:string;size_bytes:number;created_at:string}>>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [fileMessage, setFileMessage] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
+
+  async function loadFiles() {
+    setFilesLoading(true);
+    setFileMessage("");
+    try {
+      const response = await fetch("/api/vault/files", { credentials: "same-origin" });
+      const data = await response.json() as {files?: typeof files; error?: string};
+      if (!response.ok) throw new Error(data.error || "Unable to load documents.");
+      setFiles(data.files ?? []);
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Unable to load documents.");
+    } finally {
+      setFilesLoading(false);
+    }
+  }
+
+  useEffect(() => { void loadFiles(); }, []);
+
+  async function uploadSelectedFile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedFile) { setFileMessage("Choose a file first."); return; }
+    setUploading(true);
+    setFileMessage("");
+    try {
+      const form = new FormData();
+      form.append("file", selectedFile);
+      const response = await fetch("/api/vault/files", {
+        method: "POST",
+        credentials: "same-origin",
+        body: form,
+      });
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Upload failed.");
+      setSelectedFile(null);
+      const picker = document.getElementById("vault-file-picker") as HTMLInputElement | null;
+      if (picker) picker.value = "";
+      setFileMessage("Upload successful. Your file is stored in your private vault.");
+      await loadFiles();
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function downloadFile(file: {id:string;file_name:string}) {
+    try {
+      const response = await fetch(`/api/vault/files/${file.id}/download`, { credentials: "same-origin" });
+      if (!response.ok) {
+        const data = await response.json() as {error?:string};
+        throw new Error(data.error || "Download failed.");
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = file.file_name;
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Download failed.");
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -122,6 +190,31 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 </div>
               </section>
             </>
+          ) : active === "documents" ? (
+            <section className="panel documents-panel" style={{padding:"28px", maxWidth:"100%"}}>
+              <div className="panel-heading">
+                <div><h2>My documents</h2><p>Files stored in your private R2 vault</p></div>
+                <button className="text-button" onClick={() => void loadFiles()}>Refresh</button>
+              </div>
+              <form onSubmit={uploadSelectedFile} style={{display:"flex",gap:"12px",alignItems:"center",flexWrap:"wrap",padding:"20px 0"}}>
+                <input id="vault-file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} />
+                <button className="primary-button" type="submit" disabled={!selectedFile || uploading}>
+                  <UploadCloud size={17} /> {uploading ? "Uploading…" : "Upload file"}
+                </button>
+                <small>PDF, JPG, PNG or TXT · Maximum 10 MB</small>
+              </form>
+              {fileMessage && <p role="status" style={{padding:"10px 12px",borderRadius:"8px",background:"#f1f5f9"}}>{fileMessage}</p>}
+              {filesLoading ? <p>Loading your documents…</p> : files.length === 0 ? <p>No documents stored yet. Upload a harmless test file to verify storage.</p> : (
+                <div className="file-list">
+                  {files.map((file) => <div className="file-row" key={file.id}>
+                    <span className="file-icon blue"><FileText size={18} /></span>
+                    <div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
+                    <button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /> Download</button>
+                  </div>)}
+                </div>
+              )}
+              <div className="placeholder-note" style={{marginTop:"20px"}}><ShieldCheck size={18} /> Test files only for now. Encryption and recovery are not implemented yet.</div>
+            </section>
           ) : (
             <section className="section-placeholder">
               <div className="placeholder-icon"><current.icon size={28} /></div>
