@@ -511,7 +511,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
             <section className="panel documents-panel" style={{padding:"28px",maxWidth:"100%"}}>
               <div className="documents-toolbar"><div><div className="eyebrow">CLIENT-SIDE KEY PROTECTION</div><h2>Vault security</h2><p>Create or unlock the encryption key used to protect your documents.</p></div><button className="text-button" onClick={() => void loadVaultKeyStatus()}>↻ Refresh</button></div>
               <div className="placeholder-note"><ShieldCheck size={18}/> This step protects the vault key. File uploads are still stored unencrypted until the next encryption integration milestone.</div>
-              {vaultKeyStatus?.initialized ? (
+              {vaultKeyStatus === null ? (
+                <p style={{marginTop:20}}>Checking vault security status…</p>
+              ) : vaultKeyStatus.initialized ? (
                 <div style={{marginTop:22}}>
                   <div className="document-summary"><span>Vault key setup</span><strong>{vaultKey ? "Unlocked in this session" : "Initialized · Locked"}</strong></div>
                   {!vaultKey && <form className="document-modal" style={{margin:"18px 0 0",maxWidth:520}} onSubmit={event=>{event.preventDefault();void unlockVault();}}>
