@@ -363,6 +363,7 @@ export default {
       }
 
       if (url.pathname === "/api/vault/temporary" && request.method === "POST") {
+        return jsonError("Uploads are paused until browser-side encryption is connected. No new plaintext files will be stored.", 423);
         const contentLength = Number(request.headers.get("content-length") ?? "0");
         if (contentLength > MAX_FILE_SIZE + 128 * 1024) return jsonError("File exceeds the 10 MB limit", 413);
         let form: FormData;
@@ -405,6 +406,7 @@ export default {
       }
 
       if (url.pathname === "/api/vault/files" && request.method === "POST") {
+        return jsonError("Uploads are paused until browser-side encryption is connected. No new plaintext files will be stored.", 423);
         const contentLength = Number(request.headers.get("content-length") ?? "0");
         if (contentLength > MAX_FILE_SIZE + 128 * 1024) return jsonError("File exceeds the 10 MB limit", 413);
         let form: FormData;
