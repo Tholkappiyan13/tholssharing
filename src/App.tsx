@@ -3,7 +3,7 @@ import type React from "react";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
   FolderClosed, HardDrive, LockKeyhole, Plus, Search, ShieldCheck,
-  Share2, Shield, Sparkles, UploadCloud, MoreHorizontal
+  Share2, Shield, Sparkles, UploadCloud, MoreHorizontal, Pencil, Trash2
 } from "lucide-react";
 
 type Section = "overview" | "documents" | "temporary" | "shared" | "security";
@@ -76,6 +76,26 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
+  async function renameDocument(file: {id:string;file_name:string}) {
+    const nextName = window.prompt("Rename document", file.file_name);
+    if (!nextName || !nextName.trim() || nextName.trim() === file.file_name) return;
+    try {
+      const response = await fetch("/api/vault/files/" + file.id, {method:"PATCH",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:nextName.trim()})});
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Rename failed.");
+      setFileMessage("Document renamed."); await loadFiles();
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "Rename failed."); }
+  }
+
+  async function deleteDocument(file: {id:string;file_name:string}) {
+    if (!window.confirm("Permanently delete " + file.file_name + "? This cannot be undone.")) return;
+    try {
+      const response = await fetch("/api/vault/files/" + file.id, {method:"DELETE",credentials:"same-origin"});
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Delete failed.");
+      setFileMessage("Document deleted."); await loadFiles();
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "Delete failed."); }
+  }
   async function downloadFile(file: {id:string;file_name:string}) {
     try {
       const response = await fetch(`/api/vault/files/${file.id}/download`, { credentials: "same-origin" });
@@ -227,7 +247,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                   {files.map((file) => <div className="file-row" key={file.id}>
                     <span className="file-icon blue"><FileText size={18} /></span>
                     <div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
-                    <button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /> Download</button>
+                    <div className="file-actions"><button className="text-button" title="Rename document" onClick={() => void renameDocument(file)}><Pencil size={14}/></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /> Download</button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
                   </div>)}
                 </div>
               )}
