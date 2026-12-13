@@ -543,3 +543,55 @@ h1 span{color:#8bb4ff}
 .storage-details-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:19px}
 .storage-details-actions button{min-height:37px;padding:0 13px;font-size:10px}
 @media(max-width:420px){.storage-indicator-button{min-width:22px;min-height:34px;justify-content:center;padding:6px}.storage-details-backdrop{padding:12px;align-items:end}.storage-details-dialog{width:100%;max-height:82vh;padding:19px;border-radius:17px 17px 12px 12px}.storage-details-title-row h2{font-size:19px}}
+
+
+/* Mobile dashboard: keep all three summary metrics together */
+@media(max-width:760px){
+  .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .stats-grid .stat-card{min-width:0;min-height:112px;padding:10px 8px;border-radius:13px}
+  .stats-grid .stat-icon{width:27px;height:27px;margin-bottom:7px}
+  .stats-grid .stat-icon svg{width:16px;height:16px}
+  .stats-grid .stat-card>span{display:block;min-height:27px;font-size:9px;line-height:1.3;overflow-wrap:anywhere}
+  .stats-grid .stat-card>strong{display:block;margin:3px 0;font-size:20px}
+  .stats-grid .stat-card>small{display:block;font-size:8px;line-height:1.25;overflow-wrap:anywhere}
+}
+@media(max-width:420px){
+  .stats-grid{gap:6px}
+  .stats-grid .stat-card{min-height:106px;padding:9px 7px}
+  .stats-grid .stat-card>span{font-size:8px}
+  .stats-grid .stat-card>small{font-size:7px}
+}
+/* Temporary upload controls: consistent sizing, alignment and dark surfaces */
+.temporary-toolbar{padding-top:17px}
+.temporary-toolbar .document-controls{align-items:end}
+.temporary-toolbar .expiry-choice{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;gap:6px;min-width:0;white-space:normal;color:#a9bad2;font-size:10px}
+.temporary-toolbar .expiry-choice>span{font-size:10px;line-height:1.2;font-weight:700}
+.temporary-toolbar .expiry-choice select{width:100%;height:42px;min-width:0;padding:0 11px;border:1px solid #385372;border-radius:10px;background:#0d1d33;color:#e5efff;font:inherit;font-size:11px}
+.temporary-toolbar .document-controls>select{height:42px;min-width:0;width:100%;border:1px solid #385372;border-radius:10px;background:#0d1d33;color:#e5efff}
+.temporary-toolbar .compact-upload{min-height:42px;height:42px;border-radius:10px}
+.temporary-toolbar .selected-upload{margin-top:12px;padding:12px 13px;border:1px solid #304968;border-radius:11px;background:#10233b;color:#dce8fa}
+.temporary-toolbar .selected-upload>span{color:#dce8fa;font-size:11px;line-height:1.5}
+.temporary-toolbar .selected-upload .text-button{color:#9fc2ff}
+.temporary-toolbar .selected-upload .primary-button{min-height:36px;height:36px;padding:0 15px;border-radius:9px}
+.temporary-message{background:#153b38!important;border:1px solid #28665b;color:#9ce5ce!important}
+@media(max-width:760px){
+  .temporary-toolbar{padding:14px 0 4px}
+  .temporary-toolbar .document-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:9px}
+  .temporary-toolbar .document-search{grid-column:1/-1;width:100%;height:44px}
+  .temporary-toolbar .document-controls>select{grid-column:1;min-width:0;width:100%;height:44px}
+  .temporary-toolbar .expiry-choice{grid-column:2;min-width:0;gap:5px}
+  .temporary-toolbar .expiry-choice select{height:44px;min-width:0;width:100%}
+  .temporary-toolbar .compact-upload{grid-column:1/-1;width:100%;height:44px;min-height:44px}
+  .temporary-toolbar .selected-upload{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;margin-top:11px;padding:11px}
+  .temporary-toolbar .selected-upload>span{grid-column:1/-1;min-width:0;overflow-wrap:anywhere;font-size:10px}
+  .temporary-toolbar .selected-upload .text-button{justify-self:start;padding:6px 4px}
+  .temporary-toolbar .selected-upload .primary-button{justify-self:end;min-width:105px}
+  .temporary-message{padding:10px 12px;border-radius:9px;font-size:10px}
+}
+@media(max-width:420px){
+  .temporary-toolbar .document-controls{gap:8px}
+  .temporary-toolbar .document-controls>select,.temporary-toolbar .expiry-choice select{font-size:10px;padding-left:9px;padding-right:8px}
+  .temporary-toolbar .selected-upload{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  .temporary-toolbar .selected-upload .text-button{grid-column:1}
+  .temporary-toolbar .selected-upload .primary-button{grid-column:2;grid-row:2}
+}
