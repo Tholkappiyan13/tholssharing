@@ -150,40 +150,6 @@ export default {
     const publicShareMatch = url.pathname.match(/^\/api\/share\/([a-f0-9]{64})(?:\/(view|download))?$/i);
     if (publicShareMatch) {
       return jsonError("Public sharing is temporarily paused while end-to-end encryption is being completed.", 423);
-      const tokenHash = await sha256Hex(publicShareMatch[1]);
-      const share = await env.DB.prepare(
-        "SELECT s.id, s.file_id, s.owner_id, s.password_hash, s.allow_view, s.allow_download, s.max_access_count, s.access_count, s.expires_at, s.revoked_at, f.file_name, f.mime_type, f.size_bytes, f.r2_object_key FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.token_hash = ? AND f.status = 'active' AND (f.storage_type = 'permanent' OR f.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-      ).bind(tokenHash).first<{id:string;file_id:string;owner_id:string;password_hash:string|null;allow_view:number;allow_download:number;max_access_count:number|null;access_count:number;expires_at:string;revoked_at:string|null;file_name:string;mime_type:string;size_bytes:number;r2_object_key:string}>();
-      if (!share || share.revoked_at || share.expires_at <= new Date().toISOString() || (share.max_access_count !== null && share.access_count >= share.max_access_count)) return jsonError("This share link is unavailable or has expired.", 404);
-      if (!publicShareMatch[2] && request.method === "GET") {
-        return Response.json({file:{file_name:share.file_name,mime_type:share.mime_type,size_bytes:share.size_bytes},allowView:!!share.allow_view,allowDownload:!!share.allow_download,requiresPassword:!!share.password_hash,expiresAt:share.expires_at});
-      }
-      const action = publicShareMatch[2];
-      if (action && request.method === "POST") {
-        if ((action === "view" && !share.allow_view) || (action === "download" && !share.allow_download)) return jsonError("This action is not allowed for this link.", 403);
-        let body: {password?:unknown} = {};
-        try { body = await request.json() as {password?:unknown}; } catch { return jsonError("Invalid request.", 400); }
-        if (share.password_hash) {
-          if (typeof body.password !== "string" || !(await verifySharePassword(body.password, share.password_hash))) return jsonError("Incorrect password.", 401);
-        }
-        const used = await env.DB.prepare(
-          "UPDATE file_shares SET access_count = access_count + 1 WHERE id = ? AND revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND (max_access_count IS NULL OR access_count < max_access_count)",
-        ).bind(share.id).run();
-        if (used.meta.changes !== 1) return jsonError("This share link has reached its access limit or expired.", 410);
-        const object = await env.FILES.get(share.r2_object_key);
-        if (!object) return jsonError("Shared file is unavailable.", 404);
-        await recordAudit(env, share.owner_id, "share.file_accessed", share.file_id);
-        const disposition = action === "download" ? "attachment" : "inline";
-        const headers = new Headers({
-          "content-type": share.mime_type,
-          "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(share.file_name),
-          "cache-control": "no-store, private",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-        });
-        return new Response(await object.arrayBuffer(), {headers});
-      }
-      return jsonError("Method not allowed", 405);
     }
 
     if (url.pathname === "/api/health") {
