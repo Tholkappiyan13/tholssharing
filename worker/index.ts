@@ -51,6 +51,14 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/config-check") {
+      return Response.json({
+        betterAuthSecretPresent: Boolean(env.BETTER_AUTH_SECRET),
+        betterAuthUrlPresent: Boolean(env.BETTER_AUTH_URL),
+        ownerSetupSecretPresent: Boolean(env.OWNER_SETUP_SECRET),
+      });
+    }
+
     if (url.pathname === "/api/health") {
       try {
         await env.DB.prepare("SELECT 1").first();
