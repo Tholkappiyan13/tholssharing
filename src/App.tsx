@@ -306,7 +306,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   }
 
   async function previewFile(file: {id:string;file_name:string;mime_type:string}) {
-    if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before previewing documents."); return; }
     setPreviewLoading(true);
     setFileMessage("");
     try {
@@ -321,6 +320,16 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         else setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(plainBlob)});
         return;
       }
+      if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before previewing documents."); return; }
+      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
+        const plainBlob = await response.blob();
+        const plainUrl = URL.createObjectURL(plainBlob);
+        const plainAnchor = document.createElement("a");
+        plainAnchor.href = plainUrl; plainAnchor.download = file.file_name; plainAnchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(plainUrl), 1000);
+        return;
+      }
+      if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before downloading documents."); return; }
       const returnedFileId = response.headers.get("x-vault-file-id");
       const iv = response.headers.get("x-vault-iv");
       const encryptionVersion = response.headers.get("x-vault-encryption-version");
@@ -351,7 +360,6 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
 
   async function downloadFile(file: {id:string;file_name:string}) {
-    if (!vaultKey) { setActive("security"); setFileMessage("Unlock vault security before downloading documents."); return; }
     try {
       const response = await fetch(`/api/vault/files/${file.id}/download`, { credentials: "same-origin" });
       if (!response.ok) {
