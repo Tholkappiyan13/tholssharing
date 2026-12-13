@@ -22,7 +22,9 @@ function jsonError(message: string, status: number): Response {
 }
 
 function safeFileName(value: string): string {
-  const cleaned = value.normalize("NFKC").replace(/[\\/\\\\]/g, "_").replace(/[\\x00-\\x1F\\x7F]/g, "_").trim();
+  // Preserve the user's original spelling and Unicode characters; only neutralize
+  // path separators and control characters that are unsafe in filenames.
+  const cleaned = value.replace(/[\\/]/g, "_").replace(/[\u0000-\u001F\u007F]/g, "_").trim();
   return (cleaned || "upload").slice(0, 180);
 }
 
