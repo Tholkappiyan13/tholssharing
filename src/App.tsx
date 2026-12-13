@@ -381,6 +381,22 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const data = await response.json() as {error?:string};
         throw new Error(data.error || "Download failed.");
       }
+      if (response.headers.get("x-vault-storage-mode") === "temporary-plaintext") {
+        const plainBlob = await response.blob();
+        const plainUrl = URL.createObjectURL(plainBlob);
+        const plainAnchor = document.createElement("a");
+        plainAnchor.href = plainUrl;
+        plainAnchor.download = file.file_name;
+        plainAnchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(plainUrl), 1000);
+        return;
+      }
+      const key = vaultKey;
+      if (!key) {
+        setActive("security");
+        setFileMessage("Unlock vault security before downloading permanent documents.");
+        return;
+      }
       const returnedFileId = response.headers.get("x-vault-file-id");
       const iv = response.headers.get("x-vault-iv");
       const encryptionVersion = response.headers.get("x-vault-encryption-version");
@@ -391,9 +407,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const metadataHeader = response.headers.get("x-vault-encryption-metadata");
         if (!metadataHeader) throw new Error("Per-document encryption metadata is missing.");
         const metadata = JSON.parse(metadataHeader) as PerFileKeyMetadata;
-        plaintext = await decryptFileWithPerFileKey(ciphertext, iv, metadata, vaultKey, file.id);
+        plaintext = await decryptFileWithPerFileKey(ciphertext, iv, metadata, key, file.id);
       } else if (encryptionVersion === "1") {
-        plaintext = await decryptFileBytes(ciphertext, iv, vaultKey, file.id);
+        plaintext = await decryptFileBytes(ciphertext, iv, key, file.id);
       } else {
         throw new Error("This document uses an unsupported encryption version.");
       }
