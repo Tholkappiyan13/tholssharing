@@ -249,6 +249,11 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     void loadStorageStatus();  }, []);
 
   useEffect(() => {
+    const refresh = window.setInterval(() => void loadStorageStatus(), 60000);
+    return () => window.clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     if (active === "overview") void loadOverview();
     if (active === "documents" && !filesLoaded) void loadFiles();
     if (active === "temporary" && !temporaryLoaded) void loadTemporaryFiles();
