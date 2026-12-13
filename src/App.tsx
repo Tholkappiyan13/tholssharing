@@ -18,11 +18,7 @@ const navItems: { id: Section; label: string; icon: typeof Archive }[] = [
   { id: "security", label: "Security", icon: ShieldCheck },
 ];
 
-const recentFiles = [
-  { name: "Aadhaar card", detail: "Identity · PDF document", date: "Not uploaded", icon: FileText, tone: "blue" },
-  { name: "PAN card", detail: "Identity · PDF document", date: "Not uploaded", icon: FileText, tone: "violet" },
-  { name: "Degree certificate", detail: "Education · PDF document", date: "Not uploaded", icon: FileText, tone: "amber" },
-];
+
 
 function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [active, setActive] = useState<Section>("overview");
@@ -475,7 +471,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 <div>
                   <div className="eyebrow"><Sparkles size={14} /> YOUR SPACE, YOUR CONTROL</div>
                   <h1>Your documents.<br /><span>Always within reach.</span></h1>
-                  <p className="welcome-copy">A secure home for important files, with temporary sharing when you need it.</p>
+                  <p className="welcome-copy">A secure home for important files, with a separate space for short-lived temporary files.</p>
                 </div>
                 <div className="hero-art" aria-hidden="true">
                   <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
