@@ -25,11 +25,17 @@ const recentFiles = [
 function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [active, setActive] = useState<Section>("overview");
   const [query, setQuery] = useState("");
-  const [files, setFiles] = useState<Array<{id:string;file_name:string;mime_type:string;size_bytes:number;created_at:string}>>([]);
+  const [files, setFiles] = useState<Array<{id:string;file_name:string;category:string|null;mime_type:string;size_bytes:number;created_at:string}>>([]);
   const [filesLoading, setFilesLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [fileMessage, setFileMessage] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [sortOrder, setSortOrder] = useState("newest");
+  const [editTarget, setEditTarget] = useState<{id:string;file_name:string;category:string|null} | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCategory, setEditCategory] = useState("Personal");
+  const [savingDetails, setSavingDetails] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
   async function loadFiles() {
@@ -76,16 +82,30 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
-  async function renameDocument(file: {id:string;file_name:string}) {
-    const nextName = window.prompt("Rename document", file.file_name);
-    if (!nextName || !nextName.trim() || nextName.trim() === file.file_name) return;
-    try {
-      const response = await fetch("/api/vault/files/" + file.id, {method:"PATCH",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:nextName.trim()})});
-      const data = await response.json() as {error?:string};
-      if (!response.ok) throw new Error(data.error || "Rename failed.");
-      setFileMessage("Document renamed."); await loadFiles();
-    } catch (error) { setFileMessage(error instanceof Error ? error.message : "Rename failed."); }
+  function openEditDocument(file: {id:string;file_name:string;category:string|null}) {
+    setEditTarget(file); setEditName(file.file_name); setEditCategory(file.category || "Personal");
   }
+
+  async function saveDocumentDetails(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editTarget || !editName.trim()) return;
+    setSavingDetails(true);
+    try {
+      const response = await fetch("/api/vault/files/" + editTarget.id, {
+        method:"PATCH", credentials:"same-origin", headers:{"content-type":"application/json"},
+        body:JSON.stringify({fileName:editName.trim(),category:editCategory}),
+      });
+      const data = await response.json() as {error?:string};
+      if (!response.ok) throw new Error(data.error || "Unable to update document.");
+      setEditTarget(null); setFileMessage("Document details updated."); await loadFiles();
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "Unable to update document."); }
+    finally { setSavingDetails(false); }
+  }
+
+  const visibleFiles = files
+    .filter((file) => categoryFilter === "All" || (file.category || "Personal") === categoryFilter)
+    .filter((file) => file.file_name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a,b) => sortOrder === "name" ? a.file_name.localeCompare(b.file_name) : sortOrder === "oldest" ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at));
 
   async function deleteDocument(file: {id:string;file_name:string}) {
     if (!window.confirm("Permanently delete " + file.file_name + "? This cannot be undone.")) return;
@@ -212,10 +232,16 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
             </>
           ) : active === "documents" ? (
             <section className="panel documents-panel" style={{padding:"28px", maxWidth:"100%"}}>
-              <div className="panel-heading">
-                <div><h2>My documents</h2><p>Files stored in your private R2 vault</p></div>
-                <button className="text-button" onClick={() => void loadFiles()}>Refresh</button>
+              <div className="documents-toolbar">
+                <div><div className="eyebrow">YOUR PRIVATE LIBRARY</div><h2>My documents</h2><p>Manage, organize and access your stored files.</p></div>
+                <button className="text-button" onClick={() => void loadFiles()}>↻ Refresh</button>
               </div>
+              <div className="document-controls">
+                <label className="document-search"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search documents by name…" /></label>
+                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category">{["All","Personal","Identity","Education","Employment","Finance","Medical","Other"].map((category) => <option key={category}>{category}</option>)}</select>
+                <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort documents"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select>
+              </div>
+              <div className="document-summary"><span><strong>{files.length}</strong> {files.length === 1 ? "document" : "documents"}</span><span>{visibleFiles.length} shown</span></div>
               <form className="vault-upload-form" onSubmit={uploadSelectedFile}>
                 <label
                   className={`vault-dropzone ${selectedFile ? "has-file" : ""}`}
@@ -242,15 +268,23 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                 </div>
               </form>
               {fileMessage && <p role="status" style={{padding:"10px 12px",borderRadius:"8px",background:"#f1f5f9"}}>{fileMessage}</p>}
-              {filesLoading ? <p>Loading your documents…</p> : files.length === 0 ? <p>No documents stored yet. Upload a harmless test file to verify storage.</p> : (
+              {filesLoading ? <p>Loading your documents…</p> : files.length === 0 ? <div className="documents-empty"><FolderClosed size={30}/><strong>Your library is empty</strong><span>Upload a document to start organizing your private vault.</span></div> : visibleFiles.length === 0 ? <div className="documents-empty"><Search size={27}/><strong>No matching documents</strong><span>Try another name or category filter.</span></div> : (
                 <div className="file-list">
-                  {files.map((file) => <div className="file-row" key={file.id}>
+                  {visibleFiles.map((file) => <div className="file-row managed-file-row" key={file.id}>
                     <span className="file-icon blue"><FileText size={18} /></span>
-                    <div className="file-meta"><strong>{file.file_name}</strong><small>{file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
-                    <div className="file-actions"><button className="text-button" title="Rename document" onClick={() => void renameDocument(file)}><Pencil size={14}/></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /> Download</button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
+                    <div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
+                    <div className="file-actions"><button className="text-button" title="Edit name and category" onClick={() => openEditDocument(file)}><Pencil size={14}/><span>Edit</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /><span>Download</span></button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
                   </div>)}
                 </div>
               )}
+              {editTarget && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditTarget(null); }}>
+                <form className="document-modal" onSubmit={saveDocumentDetails}>
+                  <div className="modal-kicker">DOCUMENT SETTINGS</div><h3>Edit document</h3><p>Update the display name and organize this file in a category.</p>
+                  <label>Document name<input autoFocus maxLength={180} value={editName} onChange={(event) => setEditName(event.target.value)} required /></label>
+                  <label>Category<select value={editCategory} onChange={(event) => setEditCategory(event.target.value)}>{["Personal","Identity","Education","Employment","Finance","Medical","Other"].map((category) => <option key={category}>{category}</option>)}</select></label>
+                  <div className="modal-actions"><button type="button" className="text-button" onClick={() => setEditTarget(null)}>Cancel</button><button type="submit" className="primary-button" disabled={savingDetails || !editName.trim()}>{savingDetails ? "Saving…" : "Save changes"}</button></div>
+                </form>
+              </div>}
               <div className="placeholder-note" style={{marginTop:"20px"}}><ShieldCheck size={18} /> Test files only for now. Encryption and recovery are not implemented yet.</div>
             </section>
           ) : (
