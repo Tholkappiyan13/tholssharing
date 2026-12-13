@@ -54,7 +54,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       const response = await fetch("/api/vault/files", { credentials: "same-origin" });
       const data = await response.json() as {files?: typeof files; error?: string};
       if (!response.ok) throw new Error(data.error || "Unable to load documents.");
-      setFiles(data.files ?? []);\n      setFilesLoaded(true);
+      setFiles(data.files ?? []);
+      setFilesLoaded(true);
     } catch (error) {
       setFileMessage(error instanceof Error ? error.message : "Unable to load documents.");
     } finally {
