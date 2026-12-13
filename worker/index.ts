@@ -63,6 +63,23 @@ async function verifySharePassword(password: string, stored: string): Promise<bo
   return constantTimeEqual(actual, expected);
 }
 
+
+function isBase64Url(value: unknown, minLength: number, maxLength: number): value is string {
+  return typeof value === "string" && value.length >= minLength && value.length <= maxLength && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function validateVaultEnvelopes(passphrase: unknown, recovery: unknown): boolean {
+  if (!passphrase || typeof passphrase !== "object" || !recovery || typeof recovery !== "object") return false;
+  const p = passphrase as Record<string, unknown>;
+  const r = recovery as Record<string, unknown>;
+  return p.version === 1 && p.algorithm === "AES-256-GCM" &&
+    p.kdf === "PBKDF2-SHA-256" && p.iterations === 600000 &&
+    isBase64Url(p.salt, 22, 22) && isBase64Url(p.iv, 16, 16) &&
+    isBase64Url(p.ciphertext, 64, 256) &&
+    r.version === 1 && r.algorithm === "AES-256-GCM" &&
+    isBase64Url(r.iv, 16, 16) && isBase64Url(r.ciphertext, 64, 256);
+}
+
 async function cleanupExpiredTemporaryFiles(env: Env): Promise<number> {
   const expired = await env.DB.prepare(
     "SELECT id, owner_id, r2_object_key FROM vault_files WHERE storage_type = 'temporary' AND status IN ('active', 'expired', 'deleting') AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') LIMIT 100",
@@ -226,6 +243,43 @@ export default {
       if (!session?.user) return jsonError("Authentication required", 401);
       const ownerId = session.user.id;
 
+
+
+      // Vault key setup stores only encrypted envelopes generated in the browser.
+      if (url.pathname === "/api/vault/key-status" && request.method === "GET") {
+        try {
+          const row = await env.DB.prepare(
+            "SELECT envelope_version, created_at FROM vault_key_envelopes WHERE owner_id = ? LIMIT 1",
+          ).bind(ownerId).first<{ envelope_version: number; created_at: string }>();
+          return Response.json({ initialized: !!row, version: row?.envelope_version ?? null, createdAt: row?.created_at ?? null });
+        } catch {
+          return jsonError("Vault key storage is not ready. Apply the latest database migration.", 503);
+        }
+      }
+
+      if (url.pathname === "/api/vault/key-setup" && request.method === "POST") {
+        const contentLength = Number(request.headers.get("content-length") ?? "0");
+        if (contentLength > 8_192) return jsonError("Request too large", 413);
+        let body: { passphraseEnvelope?: unknown; recoveryEnvelope?: unknown };
+        try { body = await request.json() as typeof body; }
+        catch { return jsonError("Invalid JSON body", 400); }
+        if (!validateVaultEnvelopes(body.passphraseEnvelope, body.recoveryEnvelope)) {
+          return jsonError("Invalid or unsupported encrypted key envelopes.", 400);
+        }
+        try {
+          const existing = await env.DB.prepare(
+            "SELECT owner_id FROM vault_key_envelopes WHERE owner_id = ? LIMIT 1",
+          ).bind(ownerId).first<{ owner_id: string }>();
+          if (existing) return jsonError("Vault security has already been initialized. Key replacement is not available yet.", 409);
+          const result = await env.DB.prepare(
+            "INSERT OR IGNORE INTO vault_key_envelopes (owner_id, passphrase_envelope, recovery_envelope, envelope_version) VALUES (?, ?, ?, 1)",
+          ).bind(ownerId, JSON.stringify(body.passphraseEnvelope), JSON.stringify(body.recoveryEnvelope)).run();
+          if (result.meta.changes !== 1) return jsonError("Vault security was initialized in another request. Refresh and check its status.", 409);
+          return Response.json({ ok: true, initialized: true, version: 1 }, { status: 201 });
+        } catch {
+          return jsonError("Unable to save vault key envelopes. Apply the latest database migration and retry.", 503);
+        }
+      }
 
       if (url.pathname === "/api/vault/shares" && request.method === "GET") {
         const result = await env.DB.prepare(
