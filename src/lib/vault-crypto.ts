@@ -245,3 +245,64 @@ export async function decryptFileWithPerFileKey(
     ciphertext,
   );
 }
+
+
+export type ShareKeyEnvelope = {
+  version: 1;
+  algorithm: "AES-256-GCM";
+  iv: string;
+  wrappedFileKey: string;
+};
+
+export function createShareSecret(): string {
+  return toBase64Url(randomBytes(KEY_BYTES));
+}
+
+/** Re-wrap this one file's data key for a share secret. The secret stays in the URL fragment. */
+export async function createShareKeyEnvelope(
+  metadata: PerFileKeyMetadata,
+  vaultKey: CryptoKey,
+  fileId: string,
+  shareSecret: string,
+): Promise<ShareKeyEnvelope> {
+  if (!fileId || fileId.length > 128 || metadata.version !== 2) throw new Error("Only version 2 documents can be shared.");
+  const rawShareSecret = fromBase64Url(shareSecret);
+  if (rawShareSecret.length !== KEY_BYTES) throw new Error("Invalid share secret.");
+  const rawFileKey = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: bufferSource(fromBase64Url(metadata.keyIv)), additionalData: bufferSource(encoder.encode("tholsvault:file-key:v2:" + fileId)), tagLength: 128 },
+    vaultKey,
+    bufferSource(fromBase64Url(metadata.wrappedKey)),
+  );
+  const shareWrappingKey = await importAesKey(rawShareSecret, ["encrypt"]);
+  rawShareSecret.fill(0);
+  const wrapped = await wrapRawVaultKey(new Uint8Array(rawFileKey), shareWrappingKey, "tholsvault:share-key:v1:" + fileId);
+  return { version: 1, algorithm: "AES-256-GCM", iv: wrapped.iv, wrappedFileKey: wrapped.ciphertext };
+}
+
+/** Decrypt a shared file using only the random secret in the URL fragment. */
+export async function decryptSharedFile(
+  ciphertext: ArrayBuffer,
+  fileIv: string,
+  fileId: string,
+  shareEnvelope: ShareKeyEnvelope,
+  shareSecret: string,
+): Promise<ArrayBuffer> {
+  if (!fileId || fileId.length > 128 || shareEnvelope.version !== 1 || shareEnvelope.algorithm !== "AES-256-GCM") {
+    throw new Error("Unsupported shared-file key envelope.");
+  }
+  const rawShareSecret = fromBase64Url(shareSecret);
+  if (rawShareSecret.length !== KEY_BYTES) throw new Error("The share link is missing its decryption key.");
+  const shareWrappingKey = await importAesKey(rawShareSecret, ["decrypt"]);
+  rawShareSecret.fill(0);
+  const rawFileKey = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: bufferSource(fromBase64Url(shareEnvelope.iv)), additionalData: bufferSource(encoder.encode("tholsvault:share-key:v1:" + fileId)), tagLength: 128 },
+    shareWrappingKey,
+    bufferSource(fromBase64Url(shareEnvelope.wrappedFileKey)),
+  );
+  const fileKey = await importAesKey(new Uint8Array(rawFileKey), ["decrypt"]);
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: bufferSource(fromBase64Url(fileIv)), additionalData: bufferSource(encoder.encode("tholsvault:file:v2:" + fileId)), tagLength: 128 },
+    fileKey,
+    ciphertext,
+  );
+}
