@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type React from "react";
 import {
   Archive, ArrowDownToLine, ArrowUpRight, Clock3, FileImage, FileText,
@@ -172,10 +172,9 @@ function App() {
     }
   }
 
-  useState(() => {
+  useEffect(() => {
     void refreshSession();
-    return undefined;
-  });
+  }, []);
 
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
