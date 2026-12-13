@@ -704,8 +704,8 @@ function PublicSharePage({token}:{token:string}) {
       <p>{(info.file.size_bytes/1024).toFixed(1)} KB · Expires {new Date(info.expiresAt).toLocaleString()}</p>
       {message && <div className="auth-error">{message}</div>}
       <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
-        {info.allowView && <button className="auth-submit" disabled={busy} onClick={()=>void access("view")}>{busy?"Please wait…":"View file"}</button>}
-        {info.allowDownload && <button className="auth-submit" disabled={busy} onClick={()=>void access("download")}>Download</button>}
+        {info.allowView && <button className="auth-submit" disabled={busy || !shareSecret} onClick={()=>void access("view")}>{busy?"Please wait…":"View file"}</button>}
+        {info.allowDownload && <button className="auth-submit" disabled={busy || !shareSecret} onClick={()=>void access("download")}>Download</button>}
       </div>
       {previewText && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{previewText}</pre>}
       {previewUrl && (info.file.mime_type==="image/jpeg" || info.file.mime_type==="image/png" ? <img src={previewUrl} alt={info.file.file_name} style={{maxWidth:"100%"}}/> : <iframe title="Shared PDF" src={previewUrl} style={{width:"100%",height:500,border:0}}/>)}
