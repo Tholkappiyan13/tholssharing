@@ -353,12 +353,23 @@ export default {
         const mimeType = form.get("mimeType");
         const originalSizeValue = form.get("originalSize");
         const iv = form.get("iv");
+        const encryptionMetadataValue = form.get("encryptionMetadata");
         const originalSize = Number(originalSizeValue);
         if (!(file instanceof File) || typeof fileId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)) return jsonError("Invalid encrypted file or file ID.", 400);
         if (typeof fileNameValue !== "string" || !fileNameValue.trim() || fileNameValue.length > 180) return jsonError("Invalid file name.", 400);
         if (typeof mimeType !== "string" || !ALLOWED_TYPES.has(mimeType)) return jsonError("Unsupported file type.", 415);
         if (!Number.isSafeInteger(originalSize) || originalSize < 1 || originalSize > MAX_FILE_SIZE) return jsonError("File size must be between 1 byte and 10 MB.", 413);
-        if (!isBase64Url(iv, 16, 16) || file.size !== originalSize + 16) return jsonError("Encrypted file metadata is invalid.", 400);
+        if (!isBase64Url(iv, 16, 16) || file.size !== originalSize + 16 || typeof encryptionMetadataValue !== "string" || encryptionMetadataValue.length > 2048) return jsonError("Encrypted file metadata is invalid.", 400);
+        let encryptionMetadata: {version:2;algorithm:"AES-256-GCM";keyIv:string;wrappedKey:string};
+        try {
+          encryptionMetadata = JSON.parse(encryptionMetadataValue);
+        } catch {
+          return jsonError("Per-document encryption metadata is invalid.", 400);
+        }
+        if (!encryptionMetadata || encryptionMetadata.version !== 2 || encryptionMetadata.algorithm !== "AES-256-GCM" ||
+            !isBase64Url(encryptionMetadata.keyIv, 16, 16) || !isBase64Url(encryptionMetadata.wrappedKey, 64, 64)) {
+          return jsonError("Per-document encryption metadata is invalid.", 400);
+        }
         const keyEnvelope = await env.DB.prepare("SELECT owner_id FROM vault_key_envelopes WHERE owner_id = ? LIMIT 1").bind(ownerId).first<{owner_id:string}>();
         if (!keyEnvelope) return jsonError("Initialize vault security before uploading.", 409);
         const existing = await env.DB.prepare("SELECT id FROM vault_files WHERE id = ? LIMIT 1").bind(fileId).first<{id:string}>();
@@ -368,11 +379,11 @@ export default {
         try {
           await env.FILES.put(objectKey, await file.arrayBuffer(), {
             httpMetadata: { contentType: "application/octet-stream" },
-            customMetadata: { encryptionVersion: "1", fileId },
+            customMetadata: { encryptionVersion: "2", fileId },
           });
           await env.DB.prepare(
-            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, status, r2_object_key, mime_type, size_bytes, encryption_version, encryption_iv) VALUES (?, ?, ?, ?, 'Personal', 'permanent', 'active', ?, ?, ?, '1', ?)"
-          ).bind(fileId, ownerId, safeName, safeName, objectKey, mimeType, originalSize, iv).run();
+            "INSERT INTO vault_files (id, owner_id, file_name, display_name, category, storage_type, status, r2_object_key, mime_type, size_bytes, encryption_version, encryption_iv, encryption_metadata) VALUES (?, ?, ?, ?, 'Personal', 'permanent', 'active', ?, ?, ?, '2', ?, ?)"
+          ).bind(fileId, ownerId, safeName, safeName, objectKey, mimeType, originalSize, iv, JSON.stringify(encryptionMetadata)).run();
           await recordAudit(env, ownerId, "file.encrypted_uploaded", fileId);
           return Response.json({ ok: true, file: { id: fileId, file_name: safeName, mime_type: mimeType, size_bytes: originalSize } }, { status: 201 });
         } catch {
@@ -421,10 +432,11 @@ export default {
       const previewMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/preview$/i);
       if (previewMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null }>();
+          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
         if (!row) return jsonError("File not found", 404);
-        if (row.encryption_version !== "1" || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
+        if (!["1", "2"].includes(row.encryption_version ?? "") || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
+        if (row.encryption_version === "2" && !row.encryption_metadata) return jsonError("Per-document encryption metadata is missing.", 423);
         if (!new Set(["application/pdf", "image/jpeg", "image/png", "text/plain"]).has(row.mime_type)) {
           return jsonError("Preview is not available for this file type", 415);
         }
@@ -438,6 +450,8 @@ export default {
           "content-security-policy": "default-src 'none'; sandbox",
           "x-vault-file-id": row.id,
           "x-vault-iv": row.encryption_iv,
+          "x-vault-encryption-version": row.encryption_version ?? "1",
+          ...(row.encryption_version === "2" && row.encryption_metadata ? { "x-vault-encryption-metadata": row.encryption_metadata } : {}),
         });
         return new Response(await object.arrayBuffer(), { headers });
       }
@@ -445,10 +459,11 @@ export default {
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null }>();
+          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: string | null; encryption_iv: string | null; encryption_metadata: string | null }>();
         if (!row) return jsonError("File not found", 404);
-        if (row.encryption_version !== "1" || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
+        if (!["1", "2"].includes(row.encryption_version ?? "") || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
+        if (row.encryption_version === "2" && !row.encryption_metadata) return jsonError("Per-document encryption metadata is missing.", 423);
         const object = await env.FILES.get(row.r2_object_key);
         if (!object) return jsonError("Stored file is unavailable", 404);
         const headers = new Headers({
@@ -458,6 +473,8 @@ export default {
           "x-content-type-options": "nosniff",
           "x-vault-file-id": row.id,
           "x-vault-iv": row.encryption_iv,
+          "x-vault-encryption-version": row.encryption_version ?? "1",
+          ...(row.encryption_version === "2" && row.encryption_metadata ? { "x-vault-encryption-metadata": row.encryption_metadata } : {}),
         });
         return new Response(await object.arrayBuffer(), { headers });
       }
