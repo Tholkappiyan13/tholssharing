@@ -36,6 +36,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("Personal");
   const [savingDetails, setSavingDetails] = useState(false);
+  const [preview, setPreview] = useState<{fileName:string;mimeType:string;url?:string;text?:string} | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const current = navItems.find((item) => item.id === active) ?? navItems[0];
 
   async function loadFiles() {
@@ -116,6 +118,28 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       setFileMessage("Document deleted."); await loadFiles();
     } catch (error) { setFileMessage(error instanceof Error ? error.message : "Delete failed."); }
   }
+  async function previewFile(file: {id:string;file_name:string;mime_type:string}) {
+    setPreviewLoading(true);
+    setFileMessage("");
+    try {
+      const response = await fetch(`/api/vault/files/${file.id}/preview`, {credentials:"same-origin"});
+      if (!response.ok) {
+        const data = await response.json() as {error?:string};
+        throw new Error(data.error || "Preview could not be opened.");
+      }
+      const blob = await response.blob();
+      if (file.mime_type === "text/plain") {
+        setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await blob.text()});
+      } else {
+        setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(blob)});
+      }
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : "Preview could not be opened.");
+    } finally { setPreviewLoading(false); }
+  }
+
+  useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
+
   async function downloadFile(file: {id:string;file_name:string}) {
     try {
       const response = await fetch(`/api/vault/files/${file.id}/download`, { credentials: "same-origin" });
@@ -273,10 +297,20 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
                   {visibleFiles.map((file) => <div className="file-row managed-file-row" key={file.id}>
                     <span className="file-icon blue"><FileText size={18} /></span>
                     <div className="file-meta"><strong>{file.file_name}</strong><small>{file.category || "Personal"} · {file.mime_type} · {(file.size_bytes / 1024).toFixed(1)} KB</small></div>
-                    <div className="file-actions"><button className="text-button" title="Edit name and category" onClick={() => openEditDocument(file)}><Pencil size={14}/><span>Edit</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /><span>Download</span></button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
+                    <div className="file-actions"><button className="text-button" title="Preview document" onClick={() => void previewFile(file)} disabled={previewLoading}><FileImage size={14}/><span>Preview</span></button><button className="text-button" title="Edit name and category" onClick={() => openEditDocument(file)}><Pencil size={14}/><span>Edit</span></button><button className="text-button" onClick={() => void downloadFile(file)}><ArrowDownToLine size={15} /><span>Download</span></button><button className="danger-icon-button" title="Delete document" onClick={() => void deleteDocument(file)}><Trash2 size={14}/></button></div>
                   </div>)}
                 </div>
               )}
+              {preview && <div className="preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
+                <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
+                  <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
+                  <div className="preview-content">
+                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url}/>}
+                    {(preview.mimeType === "image/jpeg" || preview.mimeType === "image/png") && preview.url && <img src={preview.url} alt={preview.fileName}/>}
+                    {preview.mimeType === "text/plain" && <pre>{preview.text}</pre>}
+                  </div>
+                </section>
+              </div>}
               {editTarget && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditTarget(null); }}>
                 <form className="document-modal" onSubmit={saveDocumentDetails}>
                   <div className="modal-kicker">DOCUMENT SETTINGS</div><h3>Edit document</h3><p>Update the display name and organize this file in a category.</p>
