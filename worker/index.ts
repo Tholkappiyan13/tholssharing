@@ -326,8 +326,9 @@ export default {
         const maxAccessCount = body.maxAccessCount === null || body.maxAccessCount === undefined || body.maxAccessCount === "" ? null : Number(body.maxAccessCount);
         if (maxAccessCount !== null && (!Number.isInteger(maxAccessCount) || maxAccessCount < 1 || maxAccessCount > 10000)) return jsonError("Access limit must be between 1 and 10,000.",400);
         if (body.password !== undefined && body.password !== "" && (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128)) return jsonError("Share password must be 8–128 characters.",400);
-        const file = await env.DB.prepare("SELECT id, storage_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string}>();
+        const file = await env.DB.prepare("SELECT id, storage_type, encryption_version FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string;encryption_version:number}>();
         if (!file) return jsonError("Document not found or expired.",404);
+        if (file.encryption_version !== 1) return jsonError("Sharing is paused for legacy plaintext files until secure recipient encryption is implemented.",423);
         const token = randomToken();
         const tokenHash = await sha256Hex(token);
         const passwordHash = typeof body.password === "string" && body.password ? await hashSharePassword(body.password) : null;
@@ -476,9 +477,10 @@ export default {
       const previewMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/preview$/i);
       if (previewMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string }>();
+          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: number; encryption_iv: string | null }>();
         if (!row) return jsonError("File not found", 404);
+        if (row.encryption_version !== 1 || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
         if (!new Set(["application/pdf", "image/jpeg", "image/png", "text/plain"]).has(row.mime_type)) {
           return jsonError("Preview is not available for this file type", 415);
         }
@@ -497,9 +499,10 @@ export default {
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
-          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
-        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string }>();
+          "SELECT id, file_name, r2_object_key, mime_type, encryption_version, encryption_iv FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        ).bind(downloadMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string; encryption_version: number; encryption_iv: string | null }>();
         if (!row) return jsonError("File not found", 404);
+        if (row.encryption_version !== 1 || !row.encryption_iv) return jsonError("This file is legacy plaintext and is blocked until encrypted migration is available.", 423);
         const object = await env.FILES.get(row.r2_object_key);
         if (!object) return jsonError("Stored file is unavailable", 404);
         const headers = new Headers({
