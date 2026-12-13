@@ -191,6 +191,34 @@ export default {
         }
       }
 
+      const fileActionMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)$/i);
+      if (fileActionMatch && request.method === "PATCH") {
+        let body: { fileName?: unknown };
+        try { body = await request.json() as { fileName?: unknown }; }
+        catch { return jsonError("Invalid JSON body", 400); }
+        if (typeof body.fileName !== "string") return jsonError("A new filename is required", 400);
+        const fileName = safeFileName(body.fileName);
+        if (!fileName || fileName === "upload" || fileName.length > 180) return jsonError("Filename is invalid", 400);
+        const existing = await env.DB.prepare("SELECT id FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1").bind(fileActionMatch[1], ownerId).first<{ id: string }>();
+        if (!existing) return jsonError("File not found", 404);
+        try {
+          await env.DB.prepare("UPDATE vault_files SET file_name = ?, display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND status = 'active'").bind(fileName, fileName, fileActionMatch[1], ownerId).run();
+          await recordAudit(env, ownerId, "file.renamed", fileActionMatch[1]);
+          return Response.json({ ok: true, file: { id: fileActionMatch[1], file_name: fileName } });
+        } catch { return jsonError("Unable to rename file", 500); }
+      }
+
+      if (fileActionMatch && request.method === "DELETE") {
+        const row = await env.DB.prepare("SELECT id, r2_object_key FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1").bind(fileActionMatch[1], ownerId).first<{ id: string; r2_object_key: string }>();
+        if (!row) return jsonError("File not found", 404);
+        try {
+          await env.DB.prepare("UPDATE vault_files SET status = 'deleting', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ?").bind(row.id, ownerId).run();
+          await env.FILES.delete(row.r2_object_key);
+          await env.DB.prepare("DELETE FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'deleting'").bind(row.id, ownerId).run();
+          await recordAudit(env, ownerId, "file.deleted", row.id);
+          return Response.json({ ok: true });
+        } catch { return jsonError("Delete did not complete. The file is marked for cleanup; retry or contact support.", 500); }
+      }
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
