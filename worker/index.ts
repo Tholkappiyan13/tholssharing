@@ -264,6 +264,37 @@ export default {
       if (!session?.user) return jsonError("Authentication required", 401);
       const ownerId = session.user.id;
 
+      if (url.pathname === "/api/vault/storage-status" && request.method === "GET") {
+        try {
+          const [fileRows, shareRows, auditRows, envelopeRows] = await Promise.all([
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || file_name || mime_type || category || r2_object_key || created_at AS BLOB))), 0) AS bytes FROM vault_files WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || token_hash || created_at AS BLOB))), 0) AS bytes FROM file_shares WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(id || event_type || resource_type || resource_id || created_at AS BLOB))), 0) AS bytes FROM audit_events WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(length(CAST(owner_id || passphrase_envelope || recovery_envelope AS BLOB))), 0) AS bytes FROM vault_key_envelopes WHERE owner_id = ?").bind(ownerId).first<{total:number;bytes:number}>(),
+          ]);
+          let objectBytes = 0;
+          let objectCount = 0;
+          let cursor: string | undefined;
+          do {
+            const page = await env.FILES.list({ prefix: ownerId + "/", limit: 1000, cursor });
+            for (const object of page.objects) {
+              objectBytes += object.size;
+              objectCount += 1;
+            }
+            cursor = page.truncated ? page.cursor : undefined;
+          } while (cursor);
+          const d1EstimatedBytes = (fileRows?.bytes ?? 0) + (shareRows?.bytes ?? 0) + (auditRows?.bytes ?? 0) + (envelopeRows?.bytes ?? 0);
+          return Response.json({
+            connected: { d1: true, r2: true },
+            d1: { estimatedBytes: d1EstimatedBytes, files: fileRows?.total ?? 0, shares: shareRows?.total ?? 0, auditEvents: auditRows?.total ?? 0 },
+            r2: { bytes: objectBytes, objects: objectCount },
+            measuredAt: new Date().toISOString(),
+          }, { headers: { "cache-control": "private, no-store" } });
+        } catch {
+          return jsonError("Unable to read storage status. Check D1 and R2 bindings.", 503);
+        }
+      }
+
       if (url.pathname === "/api/vault/overview" && request.method === "GET") {
         try {
           const [permanent, temporary, shared, recent] = await Promise.all([
