@@ -228,6 +228,27 @@ export default {
           return Response.json({ ok: true });
         } catch { return jsonError("Delete did not complete. The file is marked for cleanup; retry or contact support.", 500); }
       }
+      const previewMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/preview$/i);
+      if (previewMatch && request.method === "GET") {
+        const row = await env.DB.prepare(
+          "SELECT id, file_name, r2_object_key, mime_type FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' LIMIT 1",
+        ).bind(previewMatch[1], ownerId).first<{ id: string; file_name: string; r2_object_key: string; mime_type: string }>();
+        if (!row) return jsonError("File not found", 404);
+        if (!new Set(["application/pdf", "image/jpeg", "image/png", "text/plain"]).has(row.mime_type)) {
+          return jsonError("Preview is not available for this file type", 415);
+        }
+        const object = await env.FILES.get(row.r2_object_key);
+        if (!object) return jsonError("Stored file is unavailable", 404);
+        const headers = new Headers({
+          "content-type": row.mime_type,
+          "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent(row.file_name),
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        });
+        return new Response(await object.arrayBuffer(), { headers });
+      }
+
       const downloadMatch = url.pathname.match(/^\/api\/vault\/files\/([0-9a-f-]+)\/download$/i);
       if (downloadMatch && request.method === "GET") {
         const row = await env.DB.prepare(
