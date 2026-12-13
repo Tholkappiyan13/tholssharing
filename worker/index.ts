@@ -264,6 +264,23 @@ export default {
       if (!session?.user) return jsonError("Authentication required", 401);
       const ownerId = session.user.id;
 
+      if (url.pathname === "/api/vault/overview" && request.method === "GET") {
+        try {
+          const [permanent, temporary, shared, recent] = await Promise.all([
+            env.DB.prepare("SELECT COUNT(*) AS total FROM vault_files WHERE owner_id = ? AND storage_type = 'permanent' AND status = 'active'").bind(ownerId).first<{total:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total FROM vault_files WHERE owner_id = ? AND storage_type = 'temporary' AND status = 'active' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").bind(ownerId).first<{total:number}>(),
+            env.DB.prepare("SELECT COUNT(*) AS total FROM file_shares WHERE owner_id = ? AND revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").bind(ownerId).first<{total:number}>(),
+            env.DB.prepare("SELECT id, file_name, category, mime_type, size_bytes, created_at FROM vault_files WHERE owner_id = ? AND storage_type = 'permanent' AND status = 'active' ORDER BY created_at DESC LIMIT 5").bind(ownerId).all(),
+          ]);
+          return Response.json({
+            counts: { permanent: permanent?.total ?? 0, temporary: temporary?.total ?? 0, shared: shared?.total ?? 0 },
+            recent: recent.results ?? [],
+          }, { headers: { "cache-control": "private, no-store" } });
+        } catch {
+          return jsonError("Unable to load overview statistics.", 500);
+        }
+      }
+
 
 
       // Vault key setup stores only encrypted envelopes generated in the browser.
