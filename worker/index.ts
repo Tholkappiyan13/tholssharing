@@ -145,11 +145,54 @@ export default {
     const url = new URL(request.url);
 
 
-    // Public share metadata and file access. These routes expose only a single,
-    // explicitly shared object and never establish an owner session.
+    // Public shares expose ciphertext only. The decryption secret is never sent
+    // to this Worker: it lives in the URL fragment and is read by recipient JavaScript.
     const publicShareMatch = url.pathname.match(/^\/api\/share\/([a-f0-9]{64})(?:\/(view|download))?$/i);
     if (publicShareMatch) {
-      return jsonError("Public sharing is temporarily paused while end-to-end encryption is being completed.", 423);
+      const tokenHash = await sha256Hex(publicShareMatch[1]);
+      if (!publicShareMatch[2] && request.method === "GET") {
+        const share = await env.DB.prepare(
+          "SELECT s.file_id, s.allow_view, s.allow_download, s.max_access_count, s.access_count, s.expires_at, s.revoked_at, s.share_key_iv, s.share_wrapped_file_key, f.file_name, f.mime_type, f.size_bytes, f.encryption_iv FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.token_hash = ? AND f.status = 'active' AND f.storage_type = 'permanent' LIMIT 1"
+        ).bind(tokenHash).first<{file_id:string;allow_view:number;allow_download:number;max_access_count:number|null;access_count:number;expires_at:string;revoked_at:string|null;share_key_iv:string|null;share_wrapped_file_key:string|null;file_name:string;mime_type:string;size_bytes:number;encryption_iv:string|null}>();
+        if (!share || share.revoked_at || Date.parse(share.expires_at) <= Date.now() ||
+            (share.max_access_count !== null && share.access_count >= share.max_access_count) ||
+            !share.share_key_iv || !share.share_wrapped_file_key || !share.encryption_iv) return jsonError("This share link is unavailable, expired, or revoked.", 404);
+        return Response.json({
+          file: { id: share.file_id, file_name: share.file_name, mime_type: share.mime_type, size_bytes: share.size_bytes },
+          allowView: share.allow_view === 1,
+          allowDownload: share.allow_download === 1,
+          expiresAt: share.expires_at,
+          shareKeyEnvelope: { version: 1, algorithm: "AES-256-GCM", iv: share.share_key_iv, wrappedFileKey: share.share_wrapped_file_key },
+          fileIv: share.encryption_iv,
+        }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+      }
+      if (publicShareMatch[2] && request.method === "POST") {
+        const action = publicShareMatch[2];
+        const permission = action === "view" ? "allow_view" : "allow_download";
+        const increment = await env.DB.prepare(
+          `UPDATE file_shares SET access_count = access_count + 1 WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND ${permission} = 1 AND (max_access_count IS NULL OR access_count < max_access_count)`
+        ).bind(tokenHash).run();
+        if (increment.meta.changes !== 1) return jsonError("This link has expired, reached its access limit, or does not allow this action.", 403);
+        const share = await env.DB.prepare(
+          "SELECT s.file_id, s.share_key_iv, s.share_wrapped_file_key, f.r2_object_key, f.mime_type, f.encryption_iv FROM file_shares s JOIN vault_files f ON f.id = s.file_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND f.status = 'active' LIMIT 1"
+        ).bind(tokenHash).first<{file_id:string;share_key_iv:string|null;share_wrapped_file_key:string|null;r2_object_key:string;mime_type:string;encryption_iv:string|null}>();
+        if (!share || !share.share_key_iv || !share.share_wrapped_file_key || !share.encryption_iv) return jsonError("Shared document is unavailable.", 404);
+        const object = await env.FILES.get(share.r2_object_key);
+        if (!object) return jsonError("Shared document is unavailable.", 404);
+        return new Response(await object.arrayBuffer(), {
+          headers: {
+            "content-type": "application/octet-stream",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+            "x-share-file-id": share.file_id,
+            "x-share-file-iv": share.encryption_iv,
+            "x-share-key-iv": share.share_key_iv,
+            "x-share-wrapped-file-key": share.share_wrapped_file_key,
+            "x-share-mime-type": share.mime_type,
+          },
+        });
+      }
+      return jsonError("Method not allowed", 405);
     }
 
     if (url.pathname === "/api/health") {
@@ -282,7 +325,7 @@ export default {
         return Response.json({shares:result.results ?? []});
       }
       if (url.pathname === "/api/vault/shares" && request.method === "POST") {
-        let body: {fileId?:unknown;expiresHours?:unknown;allowView?:unknown;allowDownload?:unknown;maxAccessCount?:unknown;password?:unknown};
+        let body: {fileId?:unknown;expiresHours?:unknown;allowView?:unknown;allowDownload?:unknown;maxAccessCount?:unknown;shareKeyIv?:unknown;shareWrappedFileKey?:unknown};
         try { body = await request.json() as typeof body; } catch { return jsonError("Invalid JSON body",400); }
         if (typeof body.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.fileId)) return jsonError("Choose a valid document.",400);
         const expiresHours = Number(body.expiresHours);
@@ -292,16 +335,18 @@ export default {
         if (!allowView && !allowDownload) return jsonError("Allow viewing or downloading.",400);
         const maxAccessCount = body.maxAccessCount === null || body.maxAccessCount === undefined || body.maxAccessCount === "" ? null : Number(body.maxAccessCount);
         if (maxAccessCount !== null && (!Number.isInteger(maxAccessCount) || maxAccessCount < 1 || maxAccessCount > 10000)) return jsonError("Access limit must be between 1 and 10,000.",400);
-        if (body.password !== undefined && body.password !== "" && (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128)) return jsonError("Share password must be 8–128 characters.",400);
-        const file = await env.DB.prepare("SELECT id, storage_type, encryption_version FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND (storage_type = 'permanent' OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string;encryption_version:number}>();
-        if (!file) return jsonError("Document not found or expired.",404);
-        if (file.encryption_version !== 1) return jsonError("Sharing is paused for legacy plaintext files until secure recipient encryption is implemented.",423);
+        if (!isBase64Url(body.shareKeyIv, 16, 16) || !isBase64Url(body.shareWrappedFileKey, 64, 64)) return jsonError("Recipient key envelope is invalid.",400);
+        const file = await env.DB.prepare("SELECT id, storage_type, encryption_version, encryption_iv, encryption_metadata FROM vault_files WHERE id = ? AND owner_id = ? AND status = 'active' AND storage_type = 'permanent' LIMIT 1").bind(body.fileId,ownerId).first<{id:string;storage_type:string;encryption_version:string|null;encryption_iv:string|null;encryption_metadata:string|null}>();
+        if (!file) return jsonError("Document not found.",404);
+        if (file.encryption_version !== "2" || !file.encryption_iv || !file.encryption_metadata) return jsonError("Only version 2 encrypted documents can be shared.",423);
+        let metadata: {version:number;algorithm:string};
+        try { metadata = JSON.parse(file.encryption_metadata); } catch { return jsonError("Document encryption metadata is invalid.",423); }
+        if (metadata.version !== 2 || metadata.algorithm !== "AES-256-GCM") return jsonError("Document encryption metadata is unsupported.",423);
         const token = randomToken();
         const tokenHash = await sha256Hex(token);
-        const passwordHash = typeof body.password === "string" && body.password ? await hashSharePassword(body.password) : null;
         const expiresAt = new Date(Date.now() + expiresHours * 3600000).toISOString();
         const id = crypto.randomUUID();
-        await env.DB.prepare("INSERT INTO file_shares (id,file_id,owner_id,token_hash,password_hash,allow_view,allow_download,max_access_count,expires_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,file.id,ownerId,tokenHash,passwordHash,allowView?1:0,allowDownload?1:0,maxAccessCount,expiresAt).run();
+        await env.DB.prepare("INSERT INTO file_shares (id,file_id,owner_id,token_hash,share_key_iv,share_wrapped_file_key,allow_view,allow_download,max_access_count,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,file.id,ownerId,tokenHash,body.shareKeyIv,body.shareWrappedFileKey,allowView?1:0,allowDownload?1:0,maxAccessCount,expiresAt).run();
         await recordAudit(env,ownerId,"share.created",file.id);
         return Response.json({ok:true,share:{id,token,url: `${env.BETTER_AUTH_URL.replace(/\/$/,"")}/share/${token}`,expires_at:expiresAt}}, {status:201});
       }
