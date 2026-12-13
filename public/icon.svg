@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1678ef"/><stop offset=".48" stop-color="#073b9e"/><stop offset="1" stop-color="#071a50"/></linearGradient>
+ <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a9d9ff"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#35b9ff" stop-opacity=".6"/><stop offset="1" stop-color="#35b9ff" stop-opacity="0"/></radialGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
+ </defs>
+ <rect width="512" height="512" rx="112" fill="#06132d"/>
+ <rect x="12" y="12" width="488" height="488" rx="104" fill="url(#bg)"/>
+ <circle cx="255" cy="205" r="180" fill="url(#glow)"/>
+ <path d="M256 78 390 128v112c0 92-56 157-134 202-78-45-134-110-134-202V128z" fill="#031a48" opacity=".32" filter="url(#shadow)"/>
+ <path d="M256 72 389 121v112c0 91-55 157-133 204-78-47-133-113-133-204V121z" fill="none" stroke="url(#shine)" stroke-width="25" stroke-linejoin="round"/>
+ <path d="M256 189a39 39 0 0 0-39 39c0 16 9 30 23 36l-10 68h52l-10-68c14-6 23-20 23-36a39 39 0 0 0-39-39z" fill="url(#shine)"/>
+ <path d="M34 362c88 74 196 103 317 67 55-16 96-43 127-72v80c0 35-29 64-64 64H98c-35 0-64-29-64-64z" fill="#0b2d71" opacity=".28"/>
+</svg>
