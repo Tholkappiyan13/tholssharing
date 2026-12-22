@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type React from "react";
+import PdfPreview from "./components/PdfPreview";
 import { createVaultKeySetup, unlockVaultWithPassphrase, recoverVaultKey, encryptFileWithPerFileKey, decryptFileBytes, decryptFileWithPerFileKey, createShareSecret, createShareKeyEnvelope, decryptSharedFile } from "./lib/vault-crypto";
 import type { VaultKeyEnvelope, RecoveryKeyEnvelope, PerFileKeyMetadata, ShareKeyEnvelope } from "./lib/vault-crypto";
 import {
@@ -45,7 +46,7 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [temporarySelection, setTemporarySelection] = useState<File | null>(null);
   const [expiryHours, setExpiryHours] = useState("24");
   const [temporaryUploading, setTemporaryUploading] = useState(false);
-  const [preview, setPreview] = useState<{fileName:string;mimeType:string;url?:string;text?:string} | null>(null);
+  const [preview, setPreview] = useState<{fileName:string;mimeType:string;url?:string;text?:string;pdfData?:ArrayBuffer} | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [shares, setShares] = useState<any[]>([]);
   const [shareTarget, setShareTarget] = useState<{id:string;file_name:string}|null>(null);
@@ -394,10 +395,13 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
       } else {
         throw new Error("This document uses an unsupported encryption version.");
       }
-      const blob = new Blob([plaintext], {type:file.mime_type});
       if (file.mime_type === "text/plain") {
+        const blob = new Blob([plaintext], {type:file.mime_type});
         setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await blob.text()});
+      } else if (file.mime_type === "application/pdf") {
+        setPreview({fileName:file.file_name,mimeType:file.mime_type,pdfData:plaintext});
       } else {
+        const blob = new Blob([plaintext], {type:file.mime_type});
         setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(blob)});
       }
     } catch (error) {
@@ -696,9 +700,9 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
           </div>}
           {preview && <div className="preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
                 <section className="preview-modal" role="dialog" aria-modal="true" aria-label="Document preview">
-                  <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.text || ""],{type:"text/plain"});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();URL.revokeObjectURL(link.href);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
+                  <header className="preview-header"><div><strong>{preview.fileName}</strong><small>{preview.mimeType}</small></div><div className="preview-header-actions"><button className="text-button" onClick={() => { const link=document.createElement("a"); if(preview.url){link.href=preview.url;} else {const blob=new Blob([preview.pdfData || preview.text || ""],{type:preview.mimeType});link.href=URL.createObjectURL(blob);link.download=preview.fileName;link.click();window.setTimeout(()=>URL.revokeObjectURL(link.href),1000);return;} link.download=preview.fileName;link.click(); }}> <ArrowDownToLine size={15}/> Download</button><button className="preview-close" onClick={() => setPreview(null)} aria-label="Close preview">×</button></div></header>
                   <div className="preview-content">
-                    {preview.mimeType === "application/pdf" && preview.url && <iframe title={preview.fileName} src={preview.url + "#toolbar=0&navpanes=0&scrollbar=0"}/>}
+                    {preview.mimeType === "application/pdf" && preview.pdfData && <PdfPreview data={preview.pdfData} fileName={preview.fileName}/>}
                     {(preview.mimeType === "image/jpeg" || preview.mimeType === "image/png") && preview.url && <img src={preview.url} alt={preview.fileName}/>}
                     {preview.mimeType === "text/plain" && <pre>{preview.text}</pre>}
                   </div>
