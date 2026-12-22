@@ -615,3 +615,16 @@ h1 span{color:#8bb4ff}
   .top-actions .signout-button{flex:0 0 auto;white-space:nowrap}
   .small-avatar{flex:0 0 36px}
 }
+
+
+.pdf-preview{width:100%;height:100%;min-height:0;overflow:auto;background:#172c49;color:#eaf2ff;padding:10px;box-sizing:border-box}
+.pdf-preview-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;margin:0 auto 12px;border:1px solid #385372;border-radius:10px;background:#10233b}
+.pdf-preview-toolbar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#dce8fa}
+.pdf-preview-toolbar>div{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.pdf-preview-toolbar button{padding:6px 8px;border:1px solid #3a587d;border-radius:7px;background:#1d3859;color:#dceaff;font-size:9px}
+.pdf-preview-toolbar button:disabled{opacity:.4}
+.pdf-preview-toolbar strong{font-size:10px;white-space:nowrap}
+.pdf-preview canvas{display:block;max-width:100%;height:auto;margin:0 auto 12px;background:#fff;box-shadow:0 5px 20px #0004}
+.pdf-preview-state,.pdf-preview-error{padding:12px;text-align:center;color:#b8cbe4;font-size:12px}
+.pdf-preview-error{color:#ffbdc5}
+.preview-content:has(.pdf-preview){padding:0;background:#172c49}
