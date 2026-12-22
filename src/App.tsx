@@ -368,6 +368,8 @@ function VaultDashboard({ onSignOut }: { onSignOut: () => void }) {
         const plainBlob = await response.blob();
         if (file.mime_type === "text/plain") {
           setPreview({fileName:file.file_name,mimeType:file.mime_type,text:await plainBlob.text()});
+        } else if (file.mime_type === "application/pdf") {
+          setPreview({fileName:file.file_name,mimeType:file.mime_type,pdfData:await plainBlob.arrayBuffer()});
         } else {
           setPreview({fileName:file.file_name,mimeType:file.mime_type,url:URL.createObjectURL(plainBlob)});
         }
